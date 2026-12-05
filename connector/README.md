@@ -11,6 +11,10 @@ a safety claim in case a notification was missed. Commands remain durable on
 the server, so a WebSocket disconnect does not lose queued work. Older
 connector versions continue to use HTTPS polling.
 
+Version 0.1.7 and newer limits each local Tuya socket operation to three
+seconds and returns sanitized TinyTuya error details with failed commands. The
+connector never includes a device local key in those diagnostics.
+
 ## Docker Compose (Linux)
 
 Create a one-time enrollment code in ChargePilot. The published image and API

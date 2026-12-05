@@ -22,10 +22,11 @@ from tinytuya import OutletDevice, deviceScan
 from websockets.asyncio.client import connect as websocket_connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 HEARTBEAT_INTERVAL_SECONDS = 30
 SAFETY_CLAIM_INTERVAL_SECONDS = 60
 RECONNECT_MAX_SECONDS = 30
+DEVICE_SOCKET_TIMEOUT_SECONDS = 3
 logger = logging.getLogger("chargepilot.connector")
 
 
@@ -176,6 +177,13 @@ def _read_device_dps(device: OutletDevice) -> dict[str, Any]:
     if dps is None and isinstance(response, dict) and isinstance(response.get("status"), dict):
         dps = response["status"]
     if not isinstance(dps, dict):
+        if isinstance(response, dict):
+            error = response.get("Error") or response.get("error")
+            error_code = response.get("Err") or response.get("err")
+            if error or error_code:
+                details = f": {error}" if error else ""
+                code = f" ({error_code})" if error_code else ""
+                raise RuntimeError(f"TinyTuya status error{code}{details}.")
         raise RuntimeError("The local device returned no status datapoints.")
     return dps
 
@@ -184,8 +192,17 @@ def _read_device_state(device: OutletDevice, channel: int) -> bool:
     dps = _read_device_dps(device)
     state = _switch_state(dps.get(str(channel), dps.get(channel)))
     if state is None:
-        raise RuntimeError("The local device returned an unsupported channel state.")
+        raise RuntimeError(f"The local device did not report switch state for channel {channel}.")
     return state
+
+
+def _safe_command_error(command: dict[str, Any], exc: Exception) -> str:
+    detail = str(exc).strip() or type(exc).__name__
+    device_info = command.get("device")
+    local_key = device_info.get("local_key") if isinstance(device_info, dict) else None
+    if isinstance(local_key, str) and local_key:
+        detail = detail.replace(local_key, "[redacted]")
+    return " ".join(detail.split())[:255]
 
 
 def _meter_value(dps: dict[str, Any], dp_id: Any, multiplier: Any) -> float | None:
@@ -281,6 +298,7 @@ def _execute_device_command(command: dict[str, Any]) -> dict[str, Any]:
         _normalize_device_type(device_info.get("device_type")),
         version=version,
     )
+    device.set_socketTimeout(DEVICE_SOCKET_TIMEOUT_SECONDS)
     channel = int(command.get("channel_index") or 1)
     if command["operation"] == "set_state":
         desired_state = bool(command["desired_state"])
@@ -305,7 +323,7 @@ def _execute_device_command(command: dict[str, Any]) -> dict[str, Any]:
         dps = _read_device_dps(device)
         state = _switch_state(dps.get(str(channel), dps.get(channel)))
         if state is None:
-            raise RuntimeError("The local device returned an unsupported channel state.")
+            raise RuntimeError(f"The local device did not report switch state for channel {channel}.")
         return {"state": state, **_meter_readings(dps, device_info)}
     if command["operation"] == "inspect_meter":
         return {"candidates": _meter_candidates(_read_device_dps(device))}
@@ -341,10 +359,11 @@ async def _drain_commands(
             result = await _execute_command(command)
             acknowledgment = {"success": True, "result": result}
         except Exception as exc:
-            logger.warning("Command %s failed: %s", command.get("id"), exc)
+            error = _safe_command_error(command, exc)
+            logger.warning("Command %s failed: %s", command.get("id"), error)
             acknowledgment = {
                 "success": False,
-                "error": "Local device operation failed; check connector and device logs.",
+                "error": error,
                 "result": {},
             }
         response = await client.post(

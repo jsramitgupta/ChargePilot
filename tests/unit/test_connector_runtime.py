@@ -69,6 +69,10 @@ class _FakeDevice:
     def __init__(self, state):
         self.state = state
         self.commanded_state = None
+        self.socket_timeout = None
+
+    def set_socketTimeout(self, timeout):
+        self.socket_timeout = timeout
 
     def turn_on(self, *, switch):
         assert switch == 1
@@ -117,6 +121,7 @@ def test_connector_reports_set_state_only_after_readback(monkeypatch):
 
     assert constructed_device_types == ["default"]
     assert device.commanded_state is True
+    assert device.socket_timeout == chargepilot_connector.DEVICE_SOCKET_TIMEOUT_SECONDS
     assert result == {"state": True}
 
 
@@ -146,7 +151,7 @@ def test_connector_fails_when_device_readback_does_not_match_desired_state(monke
 def test_connector_does_not_treat_another_channel_as_requested_channel():
     device = _FakeDevice(True)
 
-    with pytest.raises(RuntimeError, match="unsupported channel state"):
+    with pytest.raises(RuntimeError, match="switch state for channel 2"):
         chargepilot_connector._read_device_state(device, 2)
 
 
@@ -154,6 +159,79 @@ def test_connector_reads_selected_channel_from_unfiltered_status():
     device = _FakeDevice({"1": False, "2": True})
 
     assert chargepilot_connector._read_device_state(device, 2) is True
+
+
+def test_connector_preserves_tinytuya_status_error_details():
+    class ErrorDevice:
+        def status(self):
+            return {"Err": "901", "Error": "Network Error: Unable to Connect"}
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"TinyTuya status error \(901\): Network Error: Unable to Connect",
+    ):
+        chargepilot_connector._read_device_dps(ErrorDevice())
+
+
+def test_connector_command_error_redacts_local_key_and_normalizes_output():
+    command = {"device": {"local_key": "sensitive-local-key"}}
+    error = chargepilot_connector._safe_command_error(
+        command,
+        RuntimeError("Network error for sensitive-local-key\nUnable to connect"),
+    )
+
+    assert error == "Network error for [redacted] Unable to connect"
+    assert "sensitive-local-key" not in error
+
+
+def test_connector_returns_actionable_command_error_without_leaking_local_key(monkeypatch):
+    class _Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+        def raise_for_status(self):
+            return None
+
+    command = {
+        "id": "test-command",
+        "operation": "get_status",
+        "device": {"local_key": "sensitive-local-key"},
+    }
+
+    class _Client:
+        def __init__(self):
+            self.claim_count = 0
+            self.acknowledgment = None
+
+        async def post(self, url, *, headers, json):
+            if url.endswith("commands/claim"):
+                self.claim_count += 1
+                return _Response({"command": command if self.claim_count == 1 else None})
+            self.acknowledgment = json
+            return _Response({"status": "failed"})
+
+    async def fail_command(_command):
+        raise RuntimeError("TinyTuya status error (901): sensitive-local-key unreachable")
+
+    client = _Client()
+    monkeypatch.setattr(chargepilot_connector, "_execute_command", fail_command)
+
+    asyncio.run(
+        chargepilot_connector._drain_commands(
+            client,
+            "https://chargepilot.example",
+            {"Authorization": "Bearer connector-token"},
+        )
+    )
+
+    assert client.acknowledgment["success"] is False
+    assert client.acknowledgment["error"] == (
+        "TinyTuya status error (901): [redacted] unreachable"
+    )
+    assert "sensitive-local-key" not in str(client.acknowledgment)
 
 
 @pytest.mark.parametrize(

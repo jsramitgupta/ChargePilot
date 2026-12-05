@@ -909,8 +909,10 @@ Acknowledges a claimed operation:
 {"success":true,"result":{"state":true},"error":null}
 ```
 
-Failures use `success: false`; discovery results contain normalized device
-metadata and must not include local keys. Result bodies are size-limited.
+Failures use `success: false` and include a sanitized `error` message suitable
+for tenant-facing diagnostics; connector local keys must never appear in it.
+Discovery results contain normalized device metadata and must not include
+local keys. Result bodies are size-limited.
 Successful `get_status` or `set_state` results may also include configured
 `power_watts` and `energy_total_kwh` values. Successful `inspect_meter`
 results contain up to 32 finite numeric candidates and recognized role hints,
