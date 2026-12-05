@@ -229,6 +229,58 @@ def test_connector_status_poll_is_deduplicated_and_skips_stale_telemetry():
     assert due_repoll.json()["command"]["operation"] == "get_status"
 
 
+def test_repeated_live_status_refresh_extends_pending_command_expiry():
+    owner = _tenant_admin_client("connector_status_refresh_expiry")
+    connector_id, _ = _enroll_connector(owner, "Status refresh LAN")
+    device = owner.post(
+        "/api/v1/devices",
+        json={
+            "name": "Status refresh switch",
+            "device_id": "status-refresh-expiry-device",
+            "ip_address": "192.168.1.46",
+            "device_type": "switch",
+            "protocol_version": "3.5",
+            "encrypted_local_key": "status-refresh-expiry-key",
+        },
+    )
+    assert device.status_code == 201, device.text
+    device_id = device.json()["id"]
+    assigned = owner.put(
+        f"/api/v1/devices/{device_id}/connector",
+        json={"connector_id": connector_id},
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    with SessionLocal() as db:
+        connector = db.query(SiteConnector).filter_by(id=connector_id).one()
+        connector.last_seen_at = datetime.now(UTC)
+        db.commit()
+
+    first_refresh = owner.post("/api/v1/devices/status/refresh")
+    assert first_refresh.status_code == 200, first_refresh.text
+    command_id = first_refresh.json()["commands"][0]["id"]
+
+    with SessionLocal() as db:
+        command = db.query(DeviceCommand).filter_by(id=command_id).one()
+        expires_at = command.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        assert expires_at > datetime.now(UTC) + timedelta(minutes=14)
+        command.expires_at = datetime.now(UTC) + timedelta(seconds=30)
+        db.commit()
+
+    second_refresh = owner.post("/api/v1/devices/status/refresh")
+    assert second_refresh.status_code == 200, second_refresh.text
+    assert second_refresh.json()["commands"][0]["id"] == command_id
+
+    with SessionLocal() as db:
+        command = db.query(DeviceCommand).filter_by(id=command_id).one()
+        expires_at = command.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        assert expires_at > datetime.now(UTC) + timedelta(minutes=14)
+
+
 def test_connector_api_lists_status_for_authenticated_tenant():
     client = _tenant_admin_client("connector_list_owner")
     created = client.post("/api/v1/connectors/enrollment-codes", json={"name": "Office LAN"})

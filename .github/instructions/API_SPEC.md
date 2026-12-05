@@ -885,6 +885,9 @@ lease, expiry, retry, and acknowledgement behavior.
 Commands are persisted, leased, expire, and are eligible for bounded reclaim
 after connection loss. Operations are allowlisted (`set_state`, `get_status`,
 `inspect_meter`, `discover`) and device commands are scoped to the authenticating connector.
+Status-read commands expire after 15 minutes to tolerate serialized site-LAN
+reads; repeated status requests reuse the pending command and refresh that
+deadline. Other command types retain the five-minute expiry.
 For a connector-assigned switch with an enabled mapping and fresh,
 automation-eligible endpoint telemetry, telemetry processing requests a live
 `get_status` before evaluating battery rules. Idle command polling also

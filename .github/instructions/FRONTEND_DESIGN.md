@@ -245,7 +245,9 @@ operational state colors for explicit status indicators.
   filters usable tap targets, and let device cards collapse to one column
   without narrowing a single result to an unused grid track. Load configured
   inventory independently from connector status refreshes; report refresh
-  failures without hiding switch management.
+  failures without hiding switch management. Status refresh waits up to 45
+  seconds per requested channel, capped at ten minutes, for the connector's
+  serialized LAN reads to complete.
   The switch setup presents identity, local access, and command routing as
   three clear stages. Route choices use selectable cards: tenant users see only
   their enrolled tenant connectors, while Super Admins can select a connector

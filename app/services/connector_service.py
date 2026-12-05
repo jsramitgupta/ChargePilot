@@ -20,6 +20,7 @@ from app.services.telemetry_policy import (
 )
 
 COMMAND_TTL = timedelta(minutes=5)
+STATUS_COMMAND_TTL = timedelta(minutes=15)
 COMMAND_LEASE = timedelta(seconds=60)
 MAX_COMMAND_ATTEMPTS = 5
 CONNECTOR_ONLINE_WINDOW = timedelta(seconds=90)
@@ -71,6 +72,7 @@ def queue_device_command(
         raise ValueError("The assigned site connector is not enrolled or active.")
 
     if operation in {"set_state", "get_status", "inspect_meter"}:
+        now = datetime.now(UTC)
         outstanding = (
             db.query(DeviceCommand)
             .filter(
@@ -78,12 +80,13 @@ def queue_device_command(
                 DeviceCommand.channel_id == channel_id,
                 DeviceCommand.operation == operation,
                 DeviceCommand.status.in_(("queued", "leased")),
-                DeviceCommand.expires_at > datetime.now(UTC),
+                DeviceCommand.expires_at > now,
             )
             .first()
         )
         if outstanding is not None:
             if operation == "get_status":
+                outstanding.expires_at = now + STATUS_COMMAND_TTL
                 if context:
                     existing_context = json.loads(outstanding.context_json or "{}")
                     existing_context.update(context)
@@ -93,6 +96,7 @@ def queue_device_command(
                 return outstanding
             raise ValueError("A different switch command is already pending for this channel.")
 
+    now = datetime.now(UTC)
     command = DeviceCommand(
         id=str(uuid4()),
         tenant_id=device.tenant_id,
@@ -104,7 +108,7 @@ def queue_device_command(
         channel_index=channel_index,
         context_json=json.dumps(context or {}),
         status="queued",
-        expires_at=datetime.now(UTC) + COMMAND_TTL,
+        expires_at=now + (STATUS_COMMAND_TTL if operation == "get_status" else COMMAND_TTL),
     )
     db.add(command)
     db.flush()

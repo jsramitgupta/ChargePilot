@@ -81,7 +81,11 @@ export function DevicesPage() {
       const refresh = await apiFetch<DeviceStatusRefresh>('/api/v1/devices/status/refresh', {
         method: 'POST',
       })
-      await waitForConnectorCommands(refresh.commands, 30_000)
+      const statusWaitTimeout = Math.min(
+        10 * 60_000,
+        Math.max(45_000, refresh.commands.length * 45_000),
+      )
+      await waitForConnectorCommands(refresh.commands, statusWaitTimeout)
       return refresh
     },
     enabled: data !== undefined,

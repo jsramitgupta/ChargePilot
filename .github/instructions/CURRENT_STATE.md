@@ -36,6 +36,9 @@ The backend monitors endpoint battery state and controls local Tuya switches
 through an outbound site connector on each device LAN. Connector version
 0.1.5+ uses a WebSocket for command-available notifications and HTTPS for
 durable command claim/result operations; earlier connectors retain polling.
+Status-read commands expire after 15 minutes and the Switches page scales its
+bounded wait to the number of requested channels to tolerate serialized LAN
+reads.
 Other IoT telemetry sources and switch-control platforms are not currently
 supported. The provider-neutral extension architecture is a proposal in
 `.github/instructions/CLOUD_CONNECTOR_ARCHITECTURE.md`; it is not a shipped
