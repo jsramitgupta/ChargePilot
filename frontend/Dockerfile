@@ -12,7 +12,10 @@ FROM python:3.15-slim@sha256:2da676046630d7bf14c6764ae1143dc7fa0377a53f94bf5a642
 
 WORKDIR /app
 
-RUN groupadd --system --gid 10001 chargepilot \
+RUN apt-get update \
+    && apt-get upgrade --yes \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 chargepilot \
     && useradd --system --uid 10001 --gid chargepilot --create-home --home-dir /home/chargepilot chargepilot \
     && python -m pip uninstall --yes pip setuptools msgpack urllib3 \
     && rm -rf /usr/local/lib/python3.15/ensurepip
