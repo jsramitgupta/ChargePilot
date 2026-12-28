@@ -29,7 +29,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-RUN groupadd --system --gid 10001 chargepilot \
+RUN apt-get update \
+    && apt-get upgrade --yes \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 chargepilot \
     && useradd --uid 10001 --gid chargepilot --create-home --home-dir /home/chargepilot chargepilot
 
 COPY --from=build /opt/venv /opt/venv
