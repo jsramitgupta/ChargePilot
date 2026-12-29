@@ -2,7 +2,8 @@ FROM node:24.22.1-bookworm-slim AS dependencies
 WORKDIR /opt/app
 COPY package.json package-lock.json ./
 COPY patches ./patches
-RUN npm ci
+# Strapi peers on vulnerable Router 6; install the patched Router 7 override.
+RUN npm ci --force
 
 FROM node:24.22.1-bookworm-slim AS builder
 WORKDIR /opt/app
@@ -30,7 +31,11 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=1337 \
     STRAPI_TELEMETRY_DISABLED=true
-RUN groupadd --system --gid 10001 strapi \
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 strapi \
     && useradd --system --uid 10001 --gid strapi strapi \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=builder --chown=strapi:strapi /opt/app ./
