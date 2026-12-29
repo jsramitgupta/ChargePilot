@@ -243,6 +243,10 @@ collapsible.
 | `--line` | `#d5dfd8` | `#32443d` |
 | `--muted` | `#71827b` | `#a1b3aa` |
 
+The Branding page preview remains a light surface in either app theme. Its
+muted label uses `--light-preview-muted` (`#52645b`) rather than the
+theme-sensitive `--muted` token, preserving readable contrast on white.
+
 Semantic status colors have matching light and dark tokens. Retain their
 meaning and verify text contrast on each surface. A state should not be
 communicated by color alone; pair it with readable text or an icon.

@@ -32,6 +32,7 @@
   --surface-muted: #f5f8f6;
   --line: #d5dfd8;
   --muted: #71827b;
+  --light-preview-muted: #52645b;
   --selection-ink: #ffffff;
   --selection-surface: #397a61;
   --danger-ink: #934c37;
@@ -489,7 +490,7 @@ button, a {
 }
 
 .branding-preview-kicker {
-  color: var(--muted);
+  color: var(--light-preview-muted);
   font-size: 12px;
 }
 
@@ -1982,23 +1983,6 @@ button, a {
   gap: 12px;
   padding: 16px;
   border-radius: 11px;
-}
-
-.metric-card:first-child {
-  position: relative;
-  overflow: hidden;
-}
-
-.metric-card:first-child::after {
-  position: absolute;
-  right: 14px;
-  bottom: -31px;
-  width: 82px;
-  height: 82px;
-  border: 1px solid color-mix(in srgb, var(--leaf) 24%, transparent);
-  border-radius: 50%;
-  content: "";
-  pointer-events: none;
 }
 
 .dashboard-activity-header,

@@ -85,6 +85,18 @@ def test_light_and_dark_themes_share_chargepilot_design_tokens():
     assert "prefers-reduced-motion" in light
 
 
+def test_branding_preview_muted_text_keeps_light_surface_contrast_in_dark_mode():
+    light = LIGHT_THEME.read_text(encoding="utf-8")
+    dark = DARK_THEME.read_text(encoding="utf-8")
+    root = css_rule(light, ":root")
+    preview_kicker = css_rule(light, ".branding-preview-kicker")
+
+    assert "--light-preview-muted: #52645b;" in root
+    assert "color: var(--light-preview-muted);" in preview_kicker
+    assert "--light-preview-muted" not in css_rule(dark, "body.theme-dark")
+    assert contrast_ratio("#52645b", "#ffffff") >= 4.5
+
+
 def test_text_selection_and_mapping_battery_badge_follow_theme_contrast():
     light = LIGHT_THEME.read_text(encoding="utf-8")
     dark = DARK_THEME.read_text(encoding="utf-8")
