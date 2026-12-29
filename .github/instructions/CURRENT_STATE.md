@@ -44,19 +44,27 @@ supported. The provider-neutral extension architecture is a proposal in
 `.github/instructions/CLOUD_CONNECTOR_ARCHITECTURE.md`; it is not a shipped
 contract.
 
-## Deployment validation host
-For user-authorized Linux, Docker, or k3s validation, use the local
-`chargepilot-k3s` SSH alias configured by the operator. Keep the cluster
-hostname/IP and SSH identity details in local SSH configuration, not this
-repository. Connect using the existing SSH key/configuration; do not store
-passwords, private keys, or other credentials here. See
-`.github/instructions/DEPLOYMENT.md` for safe remote validation scope.
+## Deployment validation
+The local development cluster used for the 2026-12-29 validation runs in
+Colima's `default` profile with Kubernetes context `colima`. Confirm
+`kubectl config current-context` before running cluster commands; do not switch
+contexts silently. The current replica, image, and Argo CD snapshot is in
+`deploy/k3s/README.md`.
 
-Repository/image privacy is not enabled yet. At the 2026-10-25 inspection, the
-live Argo CD Application used the public HTTPS Git URL, while the checked-in
-Application uses SSH. No Docker pull Secrets or private GitHub release token
-were present in the live namespaces. Follow the private-visibility checklist in
-`.github/instructions/DEPLOYMENT.md` before changing either visibility setting.
+For user-authorized remote Linux, Docker, or k3s checks, configure the
+operator's `chargepilot-k3s` SSH alias locally. Keep the actual hostname/IP
+and SSH identity details out of this repository. Connect with the existing
+SSH key/configuration; do not store passwords, private keys, or other
+credentials here. See `.github/instructions/DEPLOYMENT.md` for remote
+validation scope.
+
+The GitHub repository is public. At the 2026-12-29 local inspection, the live
+Argo CD Application used the public HTTPS Git URL while the checked-in
+Application uses SSH. The `chargepilot-dockerhub` and
+`chargepilot-docs-dockerhub` pull Secrets were present; the optional
+`chargepilot-agent-release` Secret was absent. Docker Hub repository visibility
+was not rechecked. Follow the private-visibility checklist in
+`.github/instructions/DEPLOYMENT.md` before changing visibility.
 
 ## Core runtime stack
 - FastAPI
@@ -269,12 +277,14 @@ main-branch publisher updates immutable GitOps tags. `agents-v*` releases
 require a matching versioned guide in `docs-site/cms/release-notes/`.
 The desired public host is `docs-chargepilot.endusercompute.in`; the docs
 site is deployed in the separate `chargepilot-docs` namespace. As of
-2026-10-24, Argo CD reports the application Synced/Healthy, the Next.js site
-and Strapi are Ready, and the public site serves the homepage and nine
-published starter guides. The docs PostgreSQL PVC is node-local and no
-independent backup/restore path has been verified. The first Strapi editor
-account has not been bootstrapped; use an authorized internal port-forward
-before making CMS edits.
+2026-12-29, Argo CD reports the application Synced/Healthy and the Next.js
+site and Strapi are Ready. The docs web Service returns HTTP 200 from inside
+the cluster, but the local HTTPS Gateway returns HTTP 404 for the docs
+hostname because no docs HTTPRoute is attached. Do not describe the public
+docs site as reachable until that route is fixed and tested. The docs
+PostgreSQL PVC is node-local and no independent backup/restore path has been
+verified. The first Strapi editor account was not checked; use an authorized
+internal port-forward before making CMS edits.
 See [DOCS_SITE.md](DOCS_SITE.md) for the architecture, release process, and
 deployment and rebuild prerequisites.
 

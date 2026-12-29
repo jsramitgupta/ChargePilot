@@ -5,14 +5,18 @@ description: "Use when validating ChargePilot changes on Linux, Docker, Kubernet
 
 # ChargePilot k3s Validation
 
-Use the authorized Linux host for realistic Linux, Docker, and k3s validation
-when local checks do not cover the behavior. The cluster is shared deployed
-infrastructure, not a disposable development cluster.
+Use the local Colima cluster for the current development deployment and the
+authorized Linux host only when Linux-specific or remote-host validation is
+needed. The deployed cluster is shared infrastructure, not a disposable test
+cluster.
 
 ## Host and safety boundaries
 
-- Host: `chargepilot-k3s` (operator-configured local SSH alias; keep the
-  actual host address and identity details out of the repository)
+- Local cluster: Colima profile `default`, Kubernetes context `colima`.
+- Remote Linux host: `chargepilot-k3s` (operator-configured local SSH alias;
+  keep the actual host address and identity details out of the repository).
+- Confirm `kubectl config current-context` before every cluster operation; do
+  not silently switch contexts.
 - Connect with the existing SSH configuration/key; never store credentials in
   the repository or print secrets from the host.
 - Read `.github/instructions/DEPLOYMENT.md` before remote operations.
@@ -25,8 +29,9 @@ infrastructure, not a disposable development cluster.
 ## Development and deployment procedure
 
 1. Run the smallest relevant local tests and builds first.
-2. Use SSH with non-interactive existing credentials for a bounded remote
-   check. The configured kubeconfig may require `sudo -n kubectl`.
+2. Confirm the intended kube context for local checks. For remote checks, use
+   SSH with non-interactive existing credentials and bounded commands; the
+   configured kubeconfig may require `sudo -n kubectl`.
 3. For integration validation, inspect namespace, workload readiness, pod
    status, and the exact image tags before and after a test. Avoid making
    changes to shared workloads for ad-hoc experiments.
@@ -41,6 +46,11 @@ infrastructure, not a disposable development cluster.
 Example read-only checks:
 
 ```sh
+kubectl config current-context
+kubectl -n argocd get application chargepilot
+kubectl -n chargepilot get deployments,statefulsets,pods -o wide
+kubectl -n chargepilot-docs get deployments,statefulsets,pods -o wide
+
 ssh -o BatchMode=yes chargepilot-k3s \
   'sudo -n kubectl get deployments -A -o wide'
 ssh -o BatchMode=yes chargepilot-k3s \

@@ -14,6 +14,24 @@ The connector initiates outbound HTTPS connections to ChargePilot and performs
 TinyTuya discovery/control locally. Do not expose a site listener or route the
 cloud app directly into the device LAN.
 
+## Local Colima validation cluster
+
+The local development cluster used for the 2026-12-29 validation runs in
+Colima's `default` profile with Kubernetes context `colima`. Confirm the active
+context before running commands:
+
+```bash
+kubectl config current-context
+kubectl -n argocd get application chargepilot
+kubectl -n chargepilot get deployments,statefulsets,pods,pvc -o wide
+```
+
+Do not silently switch contexts. The local Colima Gateway API address may not
+be reachable directly from the macOS host; a Kubernetes port-forward can
+distinguish host networking from an in-cluster application failure. See
+[`deploy/k3s/README.md`](../../deploy/k3s/README.md) for the current local
+cluster snapshot and route limitations.
+
 ## Remote Linux validation host
 
 For user-authorized validation on the deployed Linux server, configure a

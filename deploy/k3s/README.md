@@ -2,8 +2,8 @@
 
 This document describes the ChargePilot k3s deployment for operators and AI
 agents that need to rebuild or recover it. It combines the checked-in manifests
-with a read-only inspection of the live cluster on 2026-10-24. Treat live
-replica counts, image tags, and Argo CD revision as a dated snapshot; the
+with a read-only inspection of the local Colima cluster on 2026-12-29. Treat
+live replica counts, image tags, and Argo CD revision as a dated snapshot; the
 manifests and GitOps repository are the desired-state source.
 
 For general deployment workflows, secret creation, upgrades, and safety rules,
@@ -12,80 +12,89 @@ copy credentials from the live cluster into this document or Git.
 
 ## Current live cluster snapshot
 
-- Namespace: `chargepilot`.
-- Cluster: one Ready k3s node, `x64-docker`, running Ubuntu 24.04.5 LTS,
-  amd64, k3s/Kubernetes `v1.36.4+k3s1`, containerd `2.3.4-k3s1.36`.
-- Argo CD Application: `argocd/chargepilot`; it currently uses
-  `https://github.com/jsramitgupta/ChargePilot.git`, branch `main`, path
-  `deploy/k3s`; live status `Synced` / `Healthy` at the current `main`
-  revision. The checked-in Application uses SSH, but no repository credential
-  Secret was present in `argocd` at inspection. Register and verify a read-only
-  SSH deploy key, then update the live Application before making the GitHub
-  repository private.
-- Istio ingress Service: `istio-system/istio-ingressgateway`, type
-  `LoadBalancer`, with a private LAN address kept in operator configuration,
-  ports 80 and 443 (plus status port 15021).
-- The API, frontend, outbox relay, automation consumer, PostgreSQL, and Kafka
-  were each at one ready replica when inspected.
+- Namespaces: `chargepilot` and `chargepilot-docs`.
+- Cluster: local Colima profile `default`, Kubernetes context `colima`, one
+  Ready ARM64 k3s node running Ubuntu 24.04.4 LTS, kernel `6.8.0-117-generic`,
+  k3s `v1.35.0+k3s1`, and Docker `29.5.2`. The Colima profile has 4 CPUs,
+  6 GiB memory, and a 100 GiB virtual disk.
+- Argo CD Application `argocd/chargepilot` uses
+  `https://github.com/jsramitgupta/ChargePilot.git`, branch `main`, and path
+  `deploy/k3s`. The image-promotion commit was
+  `3d17863aeae70149e65539b376cbabb34667c78a`; the immutable application image
+  tags below were built from `54f73ad01286b899391499cd958416b935bce3bc`.
+  Later documentation-only commits can advance the Argo CD source revision
+  without changing these image tags. The checked-in Application uses SSH
+  while the live Application uses HTTPS. The GitHub repository is public;
+  configure and verify a read-only Argo CD deploy key before making it private.
+- API, frontend, outbox relay, and automation consumer are each at one Ready
+  replica. All six pods in `chargepilot` and all three pods in
+  `chargepilot-docs` were Running and Ready after rollout.
 - API-family image:
-  `endusercompute/chargepilot-api:sha-d589ed504a39b18c59e534e7efba631bcd61acbe`.
+  `endusercompute/chargepilot-api:sha-54f73ad01286b899391499cd958416b935bce3bc`.
   The API, relay, and consumer use this same image.
 - Frontend image:
-  `endusercompute/chargepilot-frontend:sha-d589ed504a39b18c59e534e7efba631bcd61acbe`.
+  `endusercompute/chargepilot-frontend:sha-54f73ad01286b899391499cd958416b935bce3bc`.
+- Docs web image:
+  `endusercompute/chargepilot-docs-web:sha-7296db79381dc6fa5800b951c509819cf4292280`;
+  this image was unchanged by the Smart Groups update.
+- Docs CMS image:
+  `endusercompute/chargepilot-docs-cms:sha-54f73ad01286b899391499cd958416b935bce3bc`.
 - Data images: `postgres:16-alpine` and `apache/kafka:4.1.1`.
-- The six core `chargepilot` namespace pods were Running and Ready. Kafka had
-  3 restarts and PostgreSQL had 4; a recent warning event recorded a Kafka
-  readiness-probe timeout. The pods were Ready at inspection time, but those
-  restarts and the warning are operational signals worth checking during a
-  rebuild.
-- Public checks returned HTTP 200 for the management console, API health
-  endpoint, and docs homepage. The docs onboarding guide also rendered
-  successfully.
-- The docs app, CMS, and its dedicated PostgreSQL StatefulSet are deployed in
-  the separate `chargepilot-docs` namespace, each at one Ready replica. The
-  docs web and CMS image tags are
-  `sha-d589ed504a39b18c59e534e7efba631bcd61acbe`; the public guide API
-  returned nine published guides.
+- PostgreSQL and Kafka are each one Ready StatefulSet replica. Their
+  `local-path` claims are 20 GiB and 10 GiB; the docs PostgreSQL claim is
+  2 GiB. These volumes are local to the Colima node.
+- `chargepilot-runtime`, `chargepilot-dockerhub`, `docs-runtime`, and
+  `chargepilot-docs-dockerhub` Secrets are present. The optional
+  `chargepilot-smtp` and `chargepilot-agent-release` Secrets were absent from
+  the inspected namespaces.
+- The separately managed Gateway API listener
+  `istio-ingress/public-gateway` reports `Accepted` and `Programmed` on HTTPS
+  port 443. The ChargePilot Argo CD Application manages its Istio Gateway and
+  VirtualServices, but not this Gateway API resource or its HTTPRoutes.
+- Through a temporary port-forward to the local gateway, the console and API
+  health endpoint returned HTTP 200. The docs hostname returned HTTP 404;
+  there is no docs HTTPRoute attached to `public-gateway`. Direct host access
+  to the Colima load-balancer address timed out, so external host routing is
+  not verified.
 - The docs PostgreSQL PVC uses node-local `local-path` storage. No independent
   backup/restore destination has been verified, and the first Strapi editor
-  account has not been bootstrapped.
-- All five ChargePilot Docker Hub repositories (API, frontend, connector,
-  docs-web, docs-cms) are currently public. Neither workload namespace has a
-  registry pull Secret, and the `chargepilot-agent-release` token Secret is
-  absent from the API namespace.
+  account was not checked during this inspection.
 
 The Argo CD Git revision and the immutable application image tags are separate
 revision identifiers. Keep both: Argo CD tracks the GitOps source; the tags
-identify the built API/frontend images.
+identify the built application and documentation images.
 
 ### Private repository and image prerequisites
 
-The manifests now reference `chargepilot-dockerhub` in `chargepilot` and
-`chargepilot-docs-dockerhub` in `chargepilot-docs`. Create these
-namespace-local pull-only Secrets before private image pulls or a fresh-node
-reschedule. Create `chargepilot-agent-release` separately to let the API read
-private GitHub release metadata while continuing to serve allow-listed agent
-binaries publicly. The live Argo CD Application must also be migrated from
-HTTPS to SSH with a registered read-only deploy key before making the GitHub
-repository private. See the ordered procedure in
+The manifests reference `chargepilot-dockerhub` in `chargepilot` and
+`chargepilot-docs-dockerhub` in `chargepilot-docs`; both pull Secrets are
+present in the local cluster. Recreate namespace-local pull-only Secrets when
+bootstrapping another cluster. `chargepilot-agent-release` is optional and
+was absent locally; create it if the API must read private GitHub release
+metadata while continuing to serve allow-listed agent binaries publicly.
+Before making the GitHub repository private, migrate the live Argo CD
+Application from HTTPS to SSH with a registered read-only deploy key. See the
+ordered procedure in
 [the deployment guide](../../.github/instructions/DEPLOYMENT.md).
 
 ## Runtime topology
 
 ```text
-Browser
-  HTTPS public origins
+Local browser
+  HTTPS hostnames
     console-chargepilot.endusercompute.in
     api-chargepilot.endusercompute.in
+    docs-chargepilot.endusercompute.in
         |
         v
-Public DNS / edge proxy / TLS termination
-        | configured origin path not verified in this snapshot
-        | HTTP to Istio ingress Service port 80 (per deployment guide)
-        v
-Istio Gateway: chargepilot-gateway
-  console host -> chargepilot-frontend:5173 (ClusterIP)
-  api host     -> chargepilot-api:8000 (ClusterIP)
+Gateway API: istio-ingress/public-gateway
+  TLS listener on 443; generated Service: public-gateway-istio
+  console and API HTTPRoutes -> frontend and API ClusterIP Services
+  docs hostname -> no attached HTTPRoute (currently returns 404)
+
+ChargePilot Argo CD Application
+  Istio Gateway: chargepilot/chargepilot-gateway (HTTP on port 80)
+  VirtualServices -> frontend, API, and docs-web ClusterIP Services
 
 chargepilot-api:8000
   |-- PostgreSQL: chargepilot-postgres:5432 (ClusterIP)
@@ -96,16 +105,15 @@ chargepilot-outbox-relay -> PostgreSQL + Kafka + API readiness
 chargepilot-automation   -> PostgreSQL + Kafka + API readiness
 ```
 
-The namespace contains four Deployments and two StatefulSets. Only the API
-and frontend have client-facing Services. PostgreSQL and Kafka have private
-cluster Services; neither should be published through a public route,
-LoadBalancer, or NodePort. The repository's Istio Gateway accepts HTTP on
-port 80. Public HTTPS/TLS termination is an external edge-proxy responsibility
-unless ingress TLS is explicitly configured. The ingress Service also exposes
-port 443, but the ChargePilot Gateway currently declares only an HTTP listener
-on port 80; the Service port alone does not establish that ChargePilot TLS is
-configured. Confirm the edge-to-origin behavior separately before restoring
-public traffic.
+The `chargepilot` namespace contains four Deployments and two StatefulSets.
+Only the API and frontend have client-facing Services. PostgreSQL and Kafka
+have private cluster Services; neither should be published through a public
+route, LoadBalancer, or NodePort. The checked-in Istio Gateway accepts HTTP on
+port 80. The local HTTPS Gateway API listener is managed separately from the
+ChargePilot Argo CD Application; its relationship to the checked-in Istio
+Gateway is not fully represented by this repository. The missing docs
+HTTPRoute and the failed direct host connection must be resolved before
+claiming that all public hostnames work.
 
 There is no site-connector workload in this namespace. Tuya device control
 continues to run through separately installed site connectors on the device
@@ -179,7 +187,7 @@ key names only, never secret values.
 
 ### `chargepilot-runtime` Secret
 
-The live Secret contained these keys:
+The local `chargepilot-runtime` Secret contained these keys:
 
 ```text
 CHARGEPILOT_ADMIN_PASSWORD
@@ -189,11 +197,7 @@ CHARGEPILOT_DATABASE_URL
 CHARGEPILOT_ENCRYPTION_KEY
 CHARGEPILOT_FRONTEND_URL
 CHARGEPILOT_KAFKA_BOOTSTRAP_SERVERS
-CHARGEPILOT_KAFKA_SASL_MECHANISM
-CHARGEPILOT_KAFKA_SASL_PASSWORD
-CHARGEPILOT_KAFKA_SASL_USERNAME
 CHARGEPILOT_KAFKA_SECURITY_PROTOCOL
-CHARGEPILOT_KAFKA_SSL_CA_FILE
 CHARGEPILOT_POSTGRES_PASSWORD
 CHARGEPILOT_SECRET_KEY
 CHARGEPILOT_SESSION_COOKIE_SAMESITE
@@ -201,36 +205,20 @@ CHARGEPILOT_SESSION_COOKIE_SECURE
 CHARGEPILOT_TELEMETRY_CONSUMER_GROUP
 CHARGEPILOT_TELEMETRY_DEAD_LETTER_TOPIC
 CHARGEPILOT_TELEMETRY_KAFKA_TOPIC
-CHARGEPILOT_TURNSTILE_SECRET_KEY
-CHARGEPILOT_TURNSTILE_SITE_KEY
 ```
 
-The API and worker Deployments load this Secret with `envFrom`. The frontend
-only reads the optional Turnstile site-key entry explicitly. For the canonical
+The API and worker Deployments load this Secret with `envFrom`. Optional
+Turnstile keys were not present in this local Secret. For the canonical
 value-generation and Secret-creation procedure, follow the first-deployment
 section in [the deployment guide](../../.github/instructions/DEPLOYMENT.md);
 never use placeholder credentials or copy a Secret from another environment.
 
 ### `chargepilot-smtp` Secret
 
-This optional Secret is loaded into the API container. The live Secret had:
-
-```text
-CHARGEPILOT_SMTP_FROM_EMAIL
-CHARGEPILOT_SMTP_FROM_NAME
-CHARGEPILOT_SMTP_HOST
-CHARGEPILOT_SMTP_PASSWORD
-CHARGEPILOT_SMTP_PORT
-CHARGEPILOT_SMTP_USERNAME
-CHARGEPILOT_SMTP_USE_SSL
-CHARGEPILOT_SMTP_USE_STARTTLS
-```
-
-Recreate or update it using the SMTP instructions in
-[the deployment guide](../../.github/instructions/DEPLOYMENT.md), without
-replacing `chargepilot-runtime`. The optional support-recipient setting is
-not present in the observed key list; application defaults apply unless an
-operator deliberately configures it.
+This optional Secret is loaded into the API container when present. It was not
+present in the local cluster during this inspection. Configure it using the
+SMTP instructions in [the deployment guide](../../.github/instructions/DEPLOYMENT.md)
+without replacing `chargepilot-runtime`.
 
 ## GitOps source of truth
 
@@ -240,8 +228,9 @@ operator deliberately configures it.
   `istio.yaml`.
 - Destination namespace: `chargepilot`.
 - Target branch: `main`; automated sync, prune, and self-heal are enabled.
-- The kustomization pins the API and frontend to immutable `sha-<commit>`
-  image tags. The live tags at the snapshot date are listed above.
+- The kustomization pins the API, frontend, docs web, and docs CMS to immutable
+  `sha-<commit>` image tags. The live tags at the snapshot date are listed
+  above.
 - Runtime and SMTP Secrets are out-of-band prerequisites, not Argo CD-managed
   resources.
 
@@ -267,9 +256,10 @@ resources blindly. The high-level dependencies are:
    Kafka bootstrap URL to the in-namespace Kafka Service. Generate new
    credentials for a new environment; preserve keys only when restoring the
    matching database and encrypted device state.
-4. Configure public DNS/proxy routing for the frontend and API hostnames.
-   Ensure HTTPS terminates at the edge and the origin connection matches the
-   HTTP-only Istio Gateway, unless ingress TLS has been configured separately.
+4. Configure a route for every public hostname. If using the checked-in
+   HTTP-only Istio Gateway, terminate HTTPS at an edge proxy and connect to its
+   HTTP listener. If using a Gateway API HTTPS listener, attach an HTTPRoute
+   for every hostname and verify the certificate and backend Service.
 5. Install/sync the Argo CD Application and wait for all six workloads and both
    PVCs. Do not claim recovery until API readiness and external HTTPS routes
    have also been verified.
@@ -277,18 +267,19 @@ resources blindly. The high-level dependencies are:
    migration/rollback plan. Database startup `create_all()` is not a
    substitute for reviewed production schema migrations.
 
-Read-only inspection commands (run from an authorized host after configuring
-the local `chargepilot-k3s` SSH alias; keep its target in local SSH
-configuration, not this document) are:
+Read-only inspection commands for this local Colima cluster are:
 
 ```bash
-ssh -o BatchMode=yes chargepilot-k3s \
-  'sudo -n kubectl -n chargepilot get deployments,statefulsets,pods,services,pvc -o wide'
-ssh -o BatchMode=yes chargepilot-k3s \
-  'sudo -n kubectl -n argocd get application chargepilot'
-ssh -o BatchMode=yes chargepilot-k3s \
-  'sudo -n kubectl -n chargepilot get gateways.networking.istio.io,virtualservices.networking.istio.io'
+kubectl config current-context
+kubectl -n argocd get application chargepilot
+kubectl -n chargepilot get deployments,statefulsets,pods,services,pvc -o wide
+kubectl -n chargepilot-docs get deployments,statefulsets,pods,services,pvc -o wide
+kubectl get gateways.gateway.networking.k8s.io,httproutes.gateway.networking.k8s.io -A
 ```
+
+Confirm that the current context is `colima` before inspecting this local
+cluster. For authorized remote Linux checks, configure and use the SSH alias
+described in [the deployment guide](../../.github/instructions/DEPLOYMENT.md).
 
 Do not run `kubectl get secret -o yaml`, print decoded Secret values, restart
 production workloads, change image tags, or apply manifests as part of
@@ -310,23 +301,26 @@ values when necessary.
 
 ## Documentation site
 
-The docs site is live at `https://docs-chargepilot.endusercompute.in` in the
-separate `chargepilot-docs` namespace. The Next.js site, Strapi CMS, and
-dedicated PostgreSQL StatefulSet were each Ready at the 2026-10-24 inspection.
-The public homepage and onboarding guide returned HTTP 200, and the published
-guide API returned nine records. Only Next.js and Strapi's read-only published
-guide API are routed; the CMS admin and PostgreSQL service remain
-ClusterIP-only. See [the docs-site reference](../../.github/instructions/DOCS_SITE.md)
-for content ownership and release behavior.
+The Next.js site, Strapi CMS, and dedicated PostgreSQL StatefulSet are deployed
+in the `chargepilot-docs` namespace. All three were Ready after the latest
+rollout; the docs web Service returned HTTP 200 from inside the cluster. A
+request to the docs hostname through the local HTTPS Gateway API listener
+returned HTTP 404. The Gateway has API and console HTTPRoutes but no docs
+HTTPRoute; the existing docs VirtualService alone does not make the docs
+hostname reachable through that listener. The Gateway API resource is managed
+separately from the ChargePilot Argo CD Application. See
+[the docs-site reference](../../.github/instructions/DOCS_SITE.md) for content
+ownership and release behavior.
 
 The docs PostgreSQL PVC is node-local `local-path` storage. No independent
 backup/restore path has been verified; establish and test one before relying
-on this content as the sole copy. The first Strapi editor account has not been
-bootstrapped. Create it through an authorized Kubernetes port-forward, never
-through the public hostname. For a new environment, provision the `docs-runtime`
-Secret out of band before Argo CD starts the workloads; never commit or print
-its values. Use the successful CI, image-scan, and GitOps publisher workflow
-for upgrades. Do not apply `docs.yaml` or set image tags by hand.
+on this content as the sole copy. The first Strapi editor account was not
+checked during this inspection. Create it through an authorized Kubernetes
+port-forward, never through the public hostname. For a new environment,
+provision the `docs-runtime` Secret out of band before Argo CD starts the
+workloads; never commit or print its values. Use the successful CI, image-scan,
+and GitOps publisher workflow for upgrades. Do not apply `docs.yaml` or set
+image tags by hand.
 
 The CMS pins patched production dependencies and carries a versioned Zod 4
 compatibility patch for `koa-session`. CI requires the production npm audit to
