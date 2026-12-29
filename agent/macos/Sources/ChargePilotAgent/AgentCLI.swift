@@ -3,7 +3,7 @@ import Foundation
 import IOKit.ps
 import Security
 
-private let agentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.2"
+private let agentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.10"
 private let keychainService = "in.chargepilot.telemetry"
 private let chargePilotAPIOrigin = "https://api-chargepilot.endusercompute.in"
 
@@ -167,6 +167,164 @@ struct SensorClaim: Decodable {
         else {
             throw AgentError.invalidServerResponse
         }
+    }
+}
+
+struct ScriptClaimEnvelope: Decodable {
+    let run: ScriptRunClaim?
+}
+
+struct ScriptRunClaim: Decodable {
+    let id: UUID
+    let claimToken: String
+    let language: String
+    let script: String
+    let timeoutSeconds: Int
+    let maxOutputBytes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case claimToken = "claim_token"
+        case language
+        case script
+        case timeoutSeconds = "timeout_seconds"
+        case maxOutputBytes = "max_output_bytes"
+    }
+
+    func validate() throws {
+        guard id.uuidString != "00000000-0000-0000-0000-000000000000",
+              (32...128).contains(claimToken.count),
+              ["powershell", "python"].contains(language),
+              !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              script.lengthOfBytes(using: .utf8) <= 32 * 1024,
+              (10...600).contains(timeoutSeconds),
+              maxOutputBytes == 256 * 1024
+        else {
+            throw AgentError.invalidServerResponse
+        }
+    }
+}
+
+private struct ScriptHeartbeatRequest: Encodable {
+    let claimToken: String
+
+    enum CodingKeys: String, CodingKey {
+        case claimToken = "claim_token"
+    }
+}
+
+private struct ScriptHeartbeatResponse: Decodable {
+    let cancelRequested: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case cancelRequested = "cancel_requested"
+    }
+}
+
+private struct ScriptOutputRequest: Encodable {
+    let claimToken: String
+    let sequence: Int
+    let stream: String
+    let content: String
+
+    enum CodingKeys: String, CodingKey {
+        case claimToken = "claim_token"
+        case sequence
+        case stream
+        case content
+    }
+}
+
+private struct ScriptOutputResponse: Decodable {
+    let cancelRequested: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case cancelRequested = "cancel_requested"
+    }
+}
+
+private struct ScriptCompletionRequest: Encodable {
+    let claimToken: String
+    let outcome: String
+    let exitCode: Int?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case claimToken = "claim_token"
+        case outcome
+        case exitCode = "exit_code"
+        case error
+    }
+}
+
+private struct ScriptCompletionResponse: Decodable {
+    let status: String
+}
+
+struct ScriptOutputChunk {
+    let stream: String
+    let content: String
+}
+
+final class ScriptOutputCapture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pendingChunks: [ScriptOutputChunk] = []
+    private var outputBytes = 0
+    private let maximumBytes: Int
+
+    init(maximumBytes: Int) {
+        self.maximumBytes = maximumBytes
+    }
+
+    func append(_ data: Data, stream: String) -> Bool {
+        guard !data.isEmpty else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+
+        let acceptedCount = min(data.count, maximumBytes - outputBytes)
+        if acceptedCount > 0 {
+            pendingChunks.append(
+                contentsOf: makeChunks(Data(data.prefix(acceptedCount)), stream: stream)
+            )
+            outputBytes += acceptedCount
+        }
+        return data.count > acceptedCount || outputBytes >= maximumBytes
+    }
+
+    func drain() -> [ScriptOutputChunk] {
+        lock.lock()
+        defer { lock.unlock() }
+        let chunks = pendingChunks
+        pendingChunks.removeAll(keepingCapacity: true)
+        return chunks
+    }
+
+    func reachedLimit() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return outputBytes >= maximumBytes
+    }
+
+    private func makeChunks(_ data: Data, stream: String) -> [ScriptOutputChunk] {
+        let text = String(decoding: data, as: UTF8.self)
+        var chunks: [ScriptOutputChunk] = []
+        var current = ""
+        var currentBytes = 0
+        for scalar in text.unicodeScalars {
+            let value = String(scalar)
+            let byteCount = value.utf8.count
+            if currentBytes + byteCount > 8 * 1024 {
+                chunks.append(ScriptOutputChunk(stream: stream, content: current))
+                current = ""
+                currentBytes = 0
+            }
+            current.append(value)
+            currentBytes += byteCount
+        }
+        if !current.isEmpty {
+            chunks.append(ScriptOutputChunk(stream: stream, content: current))
+        }
+        return chunks
     }
 }
 
@@ -504,6 +662,299 @@ struct ChargePilotAgent {
         )
     }
 
+    static func claimRemoteScriptRun(
+        configuration: LocalConfiguration
+    ) async throws -> ScriptRunClaim? {
+        let credential = try loadCredential(installationID: configuration.installationID)
+        let serverURL = try validatedServerURL(configuration.serverURL)
+        let data = try await postAccepted(
+            to: serverURL.appendingPathComponent("api/v1/endpoint-script-runs/claim"),
+            body: EmptyRequest(),
+            credential: credential
+        )
+        let envelope: ScriptClaimEnvelope
+        do {
+            envelope = try JSONDecoder().decode(ScriptClaimEnvelope.self, from: data)
+        } catch {
+            throw AgentError.invalidServerResponse
+        }
+        guard let claim = envelope.run else { return nil }
+        try claim.validate()
+        return claim
+    }
+
+    static func heartbeatRemoteScriptRun(
+        _ claim: ScriptRunClaim,
+        configuration: LocalConfiguration
+    ) async throws -> Bool {
+        let credential = try loadCredential(installationID: configuration.installationID)
+        let serverURL = try validatedServerURL(configuration.serverURL)
+        let data = try await postAccepted(
+            to: serverURL.appendingPathComponent(
+                "api/v1/endpoint-script-runs/\(claim.id.uuidString)/heartbeat"
+            ),
+            body: ScriptHeartbeatRequest(claimToken: claim.claimToken),
+            credential: credential
+        )
+        return try JSONDecoder().decode(ScriptHeartbeatResponse.self, from: data).cancelRequested
+    }
+
+    static func reportRemoteScriptOutput(
+        _ claim: ScriptRunClaim,
+        sequence: Int,
+        stream: String,
+        content: String,
+        configuration: LocalConfiguration
+    ) async throws -> Bool {
+        guard sequence > 0,
+              ["stdout", "stderr"].contains(stream),
+              content.lengthOfBytes(using: .utf8) <= 8 * 1024
+        else {
+            throw AgentError.invalidServerResponse
+        }
+        let credential = try loadCredential(installationID: configuration.installationID)
+        let serverURL = try validatedServerURL(configuration.serverURL)
+        let data = try await postAccepted(
+            to: serverURL.appendingPathComponent(
+                "api/v1/endpoint-script-runs/\(claim.id.uuidString)/output"
+            ),
+            body: ScriptOutputRequest(
+                claimToken: claim.claimToken,
+                sequence: sequence,
+                stream: stream,
+                content: content
+            ),
+            credential: credential
+        )
+        return try JSONDecoder().decode(ScriptOutputResponse.self, from: data).cancelRequested
+    }
+
+    static func completeRemoteScriptRun(
+        _ claim: ScriptRunClaim,
+        outcome: String,
+        exitCode: Int?,
+        error: String? = nil,
+        configuration: LocalConfiguration
+    ) async throws {
+        guard ["succeeded", "failed", "cancelled", "timed_out"].contains(outcome),
+              outcome != "succeeded" || exitCode == 0,
+              outcome != "failed" || exitCode != 0
+        else {
+            throw AgentError.invalidServerResponse
+        }
+        let credential = try loadCredential(installationID: configuration.installationID)
+        let serverURL = try validatedServerURL(configuration.serverURL)
+        let data = try await postAccepted(
+            to: serverURL.appendingPathComponent(
+                "api/v1/endpoint-script-runs/\(claim.id.uuidString)/complete"
+            ),
+            body: ScriptCompletionRequest(
+                claimToken: claim.claimToken,
+                outcome: outcome,
+                exitCode: exitCode,
+                error: error.map { String($0.prefix(255)) }
+            ),
+            credential: credential
+        )
+        _ = try JSONDecoder().decode(ScriptCompletionResponse.self, from: data)
+    }
+
+    static func collectOneRemoteScript(
+        configuration: LocalConfiguration
+    ) async throws -> Bool {
+        guard let claim = try await claimRemoteScriptRun(configuration: configuration) else {
+            return false
+        }
+        if try await heartbeatRemoteScriptRun(claim, configuration: configuration) {
+            try await completeRemoteScriptRun(
+                claim,
+                outcome: "cancelled",
+                exitCode: nil,
+                configuration: configuration
+            )
+            return true
+        }
+
+        let outputCapture = ScriptOutputCapture(maximumBytes: claim.maxOutputBytes)
+        let inputPipe = Pipe()
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = claim.language == "python"
+            ? ["python3", "-u", "-"]
+            : ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"]
+        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        process.standardInput = inputPipe
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            } else if outputCapture.append(data, stream: "stdout") {
+                terminateRemoteScriptProcess(process)
+            }
+        }
+        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            } else if outputCapture.append(data, stream: "stderr") {
+                terminateRemoteScriptProcess(process)
+            }
+        }
+
+        do {
+            try process.run()
+        } catch {
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            try await completeRemoteScriptRun(
+                claim,
+                outcome: "failed",
+                exitCode: nil,
+                error: "Could not start the requested script runtime.",
+                configuration: configuration
+            )
+            return true
+        }
+
+        stdoutPipe.fileHandleForWriting.closeFile()
+        stderrPipe.fileHandleForWriting.closeFile()
+        var timedOut = false
+        var cancellationRequested = false
+        var outputSequence = 0
+        var nextHeartbeat = Date().addingTimeInterval(25)
+        let deadline = Date().addingTimeInterval(TimeInterval(claim.timeoutSeconds))
+        func reportPendingOutput() async throws -> Bool {
+            for chunk in outputCapture.drain() {
+                outputSequence += 1
+                if try await reportRemoteScriptOutput(
+                    claim,
+                    sequence: outputSequence,
+                    stream: chunk.stream,
+                    content: chunk.content,
+                    configuration: configuration
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+        do {
+            try inputPipe.fileHandleForWriting.write(contentsOf: Data(claim.script.utf8))
+            inputPipe.fileHandleForWriting.closeFile()
+            while process.isRunning {
+                let now = Date()
+                if now >= deadline {
+                    timedOut = true
+                    terminateRemoteScriptProcess(process)
+                    break
+                }
+                if try await reportPendingOutput() {
+                    cancellationRequested = true
+                    terminateRemoteScriptProcess(process)
+                    break
+                }
+                if now >= nextHeartbeat {
+                    if try await heartbeatRemoteScriptRun(claim, configuration: configuration) {
+                        cancellationRequested = true
+                        terminateRemoteScriptProcess(process)
+                        break
+                    }
+                    nextHeartbeat = Date().addingTimeInterval(25)
+                }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+        } catch {
+            terminateRemoteScriptProcess(process)
+            if process.isRunning {
+                process.waitUntilExit()
+            }
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            try await completeRemoteScriptRun(
+                claim,
+                outcome: "failed",
+                exitCode: Int(process.terminationStatus),
+                error: "The agent could not finish the script request.",
+                configuration: configuration
+            )
+            return true
+        }
+
+        if process.isRunning {
+            process.waitUntilExit()
+        }
+        stdoutPipe.fileHandleForReading.readabilityHandler = nil
+        stderrPipe.fileHandleForReading.readabilityHandler = nil
+        if try await reportPendingOutput() {
+            cancellationRequested = true
+        }
+
+        let outputLimitReached = outputCapture.reachedLimit()
+        let outcome: String
+        let error: String?
+        if timedOut {
+            outcome = "timed_out"
+            error = "The script exceeded its \(claim.timeoutSeconds)-second time limit."
+        } else if cancellationRequested || outputLimitReached {
+            outcome = "cancelled"
+            error = outputLimitReached ? "Script output reached its 256 KiB limit." : nil
+        } else if process.terminationStatus == 0 {
+            outcome = "succeeded"
+            error = nil
+        } else {
+            outcome = "failed"
+            error = "The script exited with a non-zero status; see its captured stderr output."
+        }
+        try await completeRemoteScriptRun(
+            claim,
+            outcome: outcome,
+            exitCode: Int(process.terminationStatus),
+            error: error,
+            configuration: configuration
+        )
+        return true
+    }
+
+    private static func terminateRemoteScriptProcess(_ process: Process) {
+        guard process.isRunning else { return }
+        let processIDs = remoteScriptProcessTree(root: process.processIdentifier)
+        for processID in processIDs.dropFirst().reversed() {
+            _ = kill(processID, SIGTERM)
+        }
+        process.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            for processID in processIDs.reversed() {
+                _ = kill(processID, SIGKILL)
+            }
+        }
+    }
+
+    private static func remoteScriptProcessTree(root: pid_t) -> [pid_t] {
+        var pending = [root]
+        var visited = Set<pid_t>()
+        var processIDs: [pid_t] = []
+        while let processID = pending.popLast() {
+            guard visited.insert(processID).inserted else { continue }
+            processIDs.append(processID)
+            if visited.count >= 4_096 { break }
+            pending.append(contentsOf: remoteScriptChildProcesses(of: processID))
+        }
+        return processIDs
+    }
+
+    private static func remoteScriptChildProcesses(of processID: pid_t) -> [pid_t] {
+        var buffer = [pid_t](repeating: 0, count: 4_096)
+        let bytesCopied = buffer.withUnsafeMutableBytes { storage in
+            proc_listchildpids(processID, storage.baseAddress, Int32(storage.count))
+        }
+        guard bytesCopied > 0 else { return [] }
+        return buffer.prefix(Int(bytesCopied) / MemoryLayout<pid_t>.size).filter { $0 > 0 }
+    }
+
     static func readApprovedSensor(_ sensorID: String) throws -> SensorValue {
         switch sensorID {
         case "os_version":
@@ -594,6 +1045,23 @@ struct ChargePilotAgent {
 
     private static func run() async throws {
         let configuration = try loadConfiguration()
+        let scriptPollingTask = Task {
+            while !Task.isCancelled {
+                do {
+                    _ = try await collectOneRemoteScript(configuration: configuration)
+                } catch is CancellationError {
+                    break
+                } catch {
+                    fputs("Remote script task check failed: \(error.localizedDescription)\n", stderr)
+                }
+                do {
+                    try await Task.sleep(for: .seconds(15))
+                } catch {
+                    break
+                }
+            }
+        }
+        defer { scriptPollingTask.cancel() }
         while true {
             var intervalSeconds = 300
             do {

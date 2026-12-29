@@ -55,6 +55,8 @@ includes:
 - PostgreSQL transactional outbox and command delivery, Kafka telemetry events,
   and tenant-scoped connector enrollment
 - a SmartLife/Tuya QR login flow for linked-device recovery and local key matching
+- tenant-admin-authorized, scheduled PowerShell/Python tasks for enrolled
+  Windows/macOS agents, with captured run status and bounded output
 - a wizard-based device onboarding flow using AJAX and local session state
 - SSE-driven UI updates and current-state refreshes
 

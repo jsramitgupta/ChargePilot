@@ -23,6 +23,9 @@ vi.mock('../features/mappings/MappingsPage', () => ({
 vi.mock('../features/smart-groups/SmartGroupsPage', () => ({
   SmartGroupsPage: () => <h1>Smart Groups page</h1>,
 }))
+vi.mock('../features/scripts/ScriptTasksPage', () => ({
+  ScriptTasksPage: () => <h1>Scripts page</h1>,
+}))
 vi.mock('../features/endpoints/EndpointsPage', () => ({
   EndpointsPage: () => <h1>Endpoints page</h1>,
 }))
@@ -116,6 +119,7 @@ describe('application routes and shell', () => {
     ['/devices', 'Switches page', 'Switches'],
     ['/mappings', 'Automation maps page', 'Automation maps'],
     ['/smart-groups', 'Smart Groups page', 'Smart Groups & Sensors'],
+    ['/scripts', 'Scripts page', 'Scripts'],
     ['/connectors', 'Site connectors page', 'Site connectors'],
     ['/events', 'Activity page', 'Activity'],
     ['/profile', 'Profile page', 'Account settings'],

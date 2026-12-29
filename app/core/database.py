@@ -30,6 +30,7 @@ from app.models.email_verification import EmailVerification  # noqa: F401,E402
 from app.models.endpoint_enrollment import EndpointEnrollment  # noqa: F401,E402
 from app.models.endpoint_shutdown_command import EndpointShutdownCommand  # noqa: F401,E402
 from app.models.smart_group import SensorAssignment, SensorExecution, SmartGroup  # noqa: F401,E402
+from app.models.remote_script import RemoteScriptOutput, RemoteScriptRun, RemoteScriptTask  # noqa: F401,E402
 from app.services.local_key_service import decrypt_local_key, encrypt_local_key  # noqa: E402
 
 

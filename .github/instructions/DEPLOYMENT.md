@@ -899,6 +899,26 @@ Stop using the feature and preserve the database backup before rollback.
 Startup `create_all()` creates these tables only on a fresh database and does
 not replace the migration for an existing schema.
 
+Remote script tasks add `remote_script_tasks`, `remote_script_runs`, and
+`remote_script_outputs`. For an existing PostgreSQL deployment:
+
+1. Take and verify a database backup; test the migration and rollback against
+   a restored copy.
+2. Preserve the existing `CHARGEPILOT_ENCRYPTION_KEY`; stored task source is
+   encrypted with it and cannot be recovered after the key changes.
+3. Apply `deploy/migrations/20261229_remote_script_tasks.sql` through the
+   private database service before deploying the updated API.
+4. Deploy the API and frontend, then release Windows/macOS agents as
+   `agents-v0.1.10` or later. Verify an enrolled test endpoint can claim, run,
+   report output, and complete a task before enabling the workflow broadly.
+
+The rollback file is
+`deploy/migrations/20261229_remote_script_tasks_rollback.sql`; it deletes all
+script task definitions, run status, and stored output. Stop scheduling tasks
+and preserve a backup before applying it. Startup `create_all()` creates these
+tables only for a fresh database and does not replace the migration for an
+existing schema.
+
 Legacy Windows endpoints are identified by the
 `Win32_ComputerSystemProduct.UUID`; hostname remains mutable display and
 diagnostic data. The endpoint `hardware_uuid` column is nullable for existing

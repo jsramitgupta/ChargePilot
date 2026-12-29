@@ -20,6 +20,7 @@ The root app is served by `app.main` and the main routes are registered as:
 - `/api/v1/events`
 - `/api/v1/smart-groups`
 - `/api/v1/endpoint-sensors`
+- `/api/v1/script-tasks`
 
 ## 2. Authentication model
 
@@ -613,8 +614,10 @@ and tenant are passed to `/smart-groups` as query parameters and prefilled as a
 one-device target. Submitting creates the group and queues its checks together;
 the group remains available for review and later runs.
 
-The sensor catalog is fixed and read-only. The agents do not accept uploaded
-PowerShell, zsh, Python, shell, or other command payloads.
+The sensor catalog is fixed and read-only. Smart Group runs send only a sensor
+identifier, not a script payload. A separate tenant-admin-only remote script
+API supports authorized PowerShell and Python tasks for a single enrolled
+Windows/macOS endpoint; see [Remote script tasks](#5-remote-script-tasks).
 Group create/update/delete and run-now operations require a tenant admin,
 manager, or Super Admin. Other authenticated users can review visible groups
 and results.
@@ -655,7 +658,57 @@ system-daemon collection is not implemented. Sensor claims require endpoint
 agent release `agents-v0.1.9` or later; earlier agents can continue reporting
 telemetry but do not claim Smart Group sensor work.
 
-## 5. Device API
+## 5. Remote script tasks
+
+Remote scripts are separate from the fixed Smart Group sensor catalog. Only
+tenant admins and Super Admins can create, schedule, inspect, pause, cancel, or
+delete tasks. Super Admins must select a tenant. Tasks target one enabled,
+enrolled Windows or macOS endpoint in that tenant, reporting agent version
+`0.1.10` or later. Standard users and tenant managers cannot manage script
+tasks.
+
+Task creation requires an explicit execution acknowledgment. Script source is
+encrypted with the existing `CHARGEPILOT_ENCRYPTION_KEY` and is not returned
+from management APIs. Changing that key makes stored source unreadable. The
+API caps source at 32 KiB, output at 256 KiB per run, each output chunk at 8
+KiB, timeout at 10–600 seconds, and repeating cadence at 15 minutes–7 days.
+New tasks queue their first run immediately. Runs not claimed within 24 hours
+expire. Run/output history is retained for 30 days.
+
+- `GET /api/v1/script-tasks` lists the selected tenant's tasks. Super Admins
+  pass `tenant_id`.
+- `POST /api/v1/script-tasks` creates a task with `name`, `endpoint_id`,
+  `language` (`powershell` or `python`), `script`, `schedule_mode` (`once` or
+  `interval`), optional `interval_minutes` for repeating tasks,
+  `timeout_seconds`, and `execution_acknowledged: true`.
+- `PATCH /api/v1/script-tasks/{task_id}` pauses or resumes a repeating task.
+- `POST /api/v1/script-tasks/{task_id}/run` queues an additional run when no
+  run for the task is already queued or active.
+- `POST /api/v1/script-tasks/runs/{run_id}/cancel` requests
+  cancellation; an active agent checks for it during execution.
+- `GET /api/v1/script-tasks/{task_id}/runs` lists recent run status.
+- `GET /api/v1/script-tasks/{task_id}/runs/{run_id}/outputs` retrieves
+  persisted output chunks; `/stream` provides them over SSE.
+- `DELETE /api/v1/script-tasks/{task_id}` deletes a task when no run is active.
+- Enrolled agents use `/api/v1/endpoint-script-runs/claim`,
+  `/api/v1/endpoint-script-runs/{run_id}/heartbeat`,
+  `/api/v1/endpoint-script-runs/{run_id}/output`, and
+  `/api/v1/endpoint-script-runs/{run_id}/complete`. Claims are endpoint-,
+  tenant-, and lease-token-bound; agents never receive tasks for another
+  endpoint.
+
+Execution is not sandboxed. Windows scripts run as the agent service account,
+normally LocalSystem. macOS scripts run as the signed-in user and require the
+menu-bar app with reporting active or the CLI to remain active; no system
+daemon is shipped. Pausing reports in the menu-bar app also pauses script
+polling. Python 3 or
+PowerShell (`pwsh`) must be installed on the target. Review script contents
+and target permissions before scheduling. The API encrypts scripts at rest
+but output may contain sensitive data; protect access accordingly. Agents
+terminate the process tree they can identify at timeout or cancellation;
+scripts that deliberately detach child processes may leave them running.
+
+## 6. Device API
 
 Authenticated JSON device operations:
 

@@ -57,7 +57,13 @@ only while its menu-bar app or CLI agent is active in a signed-in user session.
 From endpoint details, managers can open a preselected one-device Smart Group
 to choose and queue these checks. Mapped switch controls use the existing
 authenticated device-state API and durable connector queue; neither path
-accepts user-provided PowerShell or Python code.
+accepts user-provided PowerShell or Python code. Separately, tenant admins and
+Super Admins can create encrypted, endpoint-scoped PowerShell/Python tasks
+through the remote script API. That task system has leased runs, cancellation,
+bounded output, and server-side repeating schedules; it does not alter the
+fixed Smart Group sensor contract. Scripts are not sandboxed: Windows uses
+the service account (normally LocalSystem) and macOS uses the signed-in user
+while the CLI runs or the menu-bar app is open and reporting is active.
 
 A second local onboarding path also exists:
 
@@ -96,6 +102,10 @@ The HTTP API modules are in `app/api/`:
 - `endpoints.py` — endpoint management, agent config, and readings
 - `smart_groups.py` — Smart Group CRUD, fixed sensor catalog, bounded
   endpoint-sensor claims, and typed result reports
+- `script_tasks.py` — tenant-admin remote script scheduling and endpoint-agent
+  claims, output, cancellation, and completion
+- `app/services/remote_script_service.py` — leases, run lifecycle, bounded
+  output, interval scheduling, and retention
 
 The React frontend is the only browser UI and owns dashboard, switch, mapping,
 Smart Group/sensor, endpoint, event, connector, profile, user, tenant, agent
@@ -151,6 +161,8 @@ The model set in `app/models/` includes:
   delivery and per-endpoint consumer ordering/idempotency
 - `SmartGroup`, `SensorAssignment`, and `SensorExecution` — tenant-scoped
   endpoint targeting and leased fixed-sensor results with bounded retention
+- `RemoteScriptTask`, `RemoteScriptRun`, and `RemoteScriptOutput` — encrypted
+  script definitions, endpoint-scoped run state, and bounded output history
 
 Endpoint rows store platform, optional device class and installation ID,
 nullable AC state, and explicit automation eligibility. All four platforms

@@ -74,12 +74,20 @@ report. Tenant admins and managers configure this value from ChargePilot's
 Agent setup page; a change takes effect when the service receives the next
 successful response. The backend remains authoritative for freshness,
 automation eligibility, hysteresis, cooldowns, and switch commands.
-The enrolled service also polls for the fixed endpoint shutdown request every
-15 seconds while configured. It schedules only Windows shutdown, with the
-server-specified 60-second countdown visible to signed-in users; a local user
-can cancel it with `shutdown /a`. It never accepts arbitrary command text.
-The server issues this request only when a mapping explicitly selects
-switch-and-shutdown and its switch-off action succeeds.
+The enrolled service also polls every 15 seconds for the fixed endpoint
+shutdown request and remote script tasks. Shutdown remains server-authorized
+and visible to signed-in users; a local user can cancel it with
+`shutdown /a`. Tenant administrators can separately queue PowerShell or
+Python 3 scripts for one device, once or at intervals of 15 minutes to 7 days.
+These scripts run without a sandbox as the Windows service account (normally
+LocalSystem), with the permissions available to that account. Review the
+script and target before scheduling. Each run has a 10-to-600-second timeout,
+an output cap of 256 KiB, and a 30-day output-history retention period.
+Captured output is uploaded while the script runs. Timeouts and stop requests
+terminate the detected process tree; deliberately detached child processes may
+continue running. Scripts are sent over the enrolled HTTPS connection and the
+agent reads them from standard input; command-line arguments are not
+constructed from script text.
 
 Every report also includes the resource values Windows can read: CPU and
 available GPU utilization, used/total physical memory, and fixed local-disk

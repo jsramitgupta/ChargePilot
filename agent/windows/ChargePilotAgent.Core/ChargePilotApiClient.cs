@@ -219,6 +219,106 @@ public sealed class ChargePilotApiClient(HttpClient httpClient)
         }
     }
 
+    public async Task<ScriptRunClaim?> ClaimScriptRunAsync(
+        AgentOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri(options.ServerUri, "/api/v1/endpoint-script-runs/claim"))
+        {
+            Content = JsonContent.Create(new { }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.Credential);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Script task check failed with HTTP {(int)response.StatusCode}.",
+                null,
+                response.StatusCode);
+        }
+
+        var envelope = await response.Content.ReadFromJsonAsync<ScriptClaimEnvelope>(
+            cancellationToken: cancellationToken);
+        if (envelope?.Run is not { } claim)
+        {
+            return null;
+        }
+        claim.Validate();
+        return claim;
+    }
+
+    public async Task<bool> HeartbeatScriptRunAsync(
+        AgentOptions options,
+        ScriptRunClaim claim,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await PostScriptRunAsync<ScriptHeartbeatRequest, ScriptHeartbeatResponse>(
+            options,
+            claim,
+            "heartbeat",
+            new ScriptHeartbeatRequest(claim.ClaimToken),
+            cancellationToken);
+        return response.CancelRequested;
+    }
+
+    public async Task<bool> ReportScriptOutputAsync(
+        AgentOptions options,
+        ScriptRunClaim claim,
+        ScriptOutputRequest output,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await PostScriptRunAsync<ScriptOutputRequest, ScriptOutputResponse>(
+            options,
+            claim,
+            "output",
+            output,
+            cancellationToken);
+        return response.CancelRequested;
+    }
+
+    public async Task CompleteScriptRunAsync(
+        AgentOptions options,
+        ScriptRunClaim claim,
+        ScriptCompletionRequest completion,
+        CancellationToken cancellationToken = default)
+    {
+        _ = await PostScriptRunAsync<ScriptCompletionRequest, ScriptCompletionResponse>(
+            options,
+            claim,
+            "complete",
+            completion,
+            cancellationToken);
+    }
+
+    private async Task<TResponse> PostScriptRunAsync<TRequest, TResponse>(
+        AgentOptions options,
+        ScriptRunClaim claim,
+        string operation,
+        TRequest payload,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri(options.ServerUri, $"/api/v1/endpoint-script-runs/{claim.Id:D}/{operation}"))
+        {
+            Content = JsonContent.Create(payload),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.Credential);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Script run {operation} was rejected with HTTP {(int)response.StatusCode}.",
+                null,
+                response.StatusCode);
+        }
+        return await response.Content.ReadFromJsonAsync<TResponse>(
+            cancellationToken: cancellationToken)
+            ?? throw new InvalidDataException("The server returned an incomplete script run response.");
+    }
+
     private static void EnsureSecureOrigin(Uri serverUri)
     {
         var isLocalhost = serverUri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||

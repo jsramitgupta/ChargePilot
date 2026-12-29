@@ -10,7 +10,7 @@ namespace ChargePilotAgent;
 internal static class AgentBuildInfo
 {
     public static string Version { get; } =
-        typeof(AgentBuildInfo).Assembly.GetName().Version?.ToString(3) ?? "0.1.2";
+        typeof(AgentBuildInfo).Assembly.GetName().Version?.ToString(3) ?? "0.1.10";
 }
 
 internal static class Program
@@ -310,6 +310,7 @@ internal static class Program
         builder.Services.AddHostedService<TelemetryWorker>();
         builder.Services.AddHostedService<EndpointCommandWorker>();
         builder.Services.AddHostedService<SensorWorker>();
+        builder.Services.AddHostedService<RemoteScriptWorker>();
         await builder.Build().RunAsync();
         return 0;
     }

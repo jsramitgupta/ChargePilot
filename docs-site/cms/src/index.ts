@@ -309,7 +309,7 @@ An unavailable or unsupported reading is not zero. The guided **Find readings** 
 
 Enroll the Windows or macOS devices and confirm they have reported recently. Tenant administrators and managers can create groups and run sensor checks. Other workspace users can review groups and results.
 
-Smart Groups collect only three approved read-only values: operating system version, system uptime, and free space on the system disk. They do not run uploaded PowerShell, zsh, Python, or other scripts.
+Smart Groups collect only three approved read-only values: operating system version, system uptime, and free space on the system disk. They do not run uploaded PowerShell, zsh, Python, or other scripts. This fixed sensor catalog is separate from the tenant-admin **Scripts** page, where authorized administrators can schedule PowerShell or Python tasks for a single device.
 
 ## Create a Smart Group
 
@@ -333,6 +333,45 @@ Windows collection runs through the ChargePilot service, including when nobody i
 ## Change or remove a group
 
 Select **Edit** to change the name, targets, or sensors. Select **Delete**, then **Delete group**, to remove the group and its stored sensor results. This also removes the group's history.`,
+  },
+  {
+    title: "Run Scripts on a Device",
+    slug: "run-remote-scripts",
+    summary:
+      "Schedule an authorized PowerShell or Python task on one enrolled Windows or macOS device.",
+    audience: "tenant_admin",
+    section: "Devices",
+    sortOrder: 87,
+    readingMinutes: 4,
+    body: `## Before you start
+
+Only tenant administrators and Super Admins can create, run, inspect, or remove script tasks. The target must be an enabled, enrolled Windows or macOS device with ChargePilot agent version 0.1.10 or later. The device must be online to claim queued work; an unclaimed run expires after 24 hours. Python 3 or PowerShell (\`pwsh\`) must be available on the device.
+
+Scripts are not sandboxed. Windows runs them as the ChargePilot service account, normally LocalSystem with machine-wide access. macOS runs them as the signed-in user while the menu-bar app is open and reporting is active, or while the CLI is running. Review the code and its permissions before scheduling. Do not include secrets in scripts or output. Timeouts and stop requests terminate the process tree the agent can identify; deliberately detached child processes may continue running. Choose a 30-second, 1-minute, 5-minute, or 10-minute limit; the server enforces a 10-second to 10-minute range. Output is capped at 256 KiB, and run history is retained for 30 days.
+
+## Create and queue a task
+
+1. Open **Scripts**.
+2. For a Super Admin, choose the **Workspace**.
+3. Enter a **Task name** and choose an enrolled **Device**. Devices with an older agent must be updated before they can run scripts.
+4. Choose **PowerShell** or **Python 3**, then select a **Time limit**.
+5. Add the script. Script text can be up to 32 KiB.
+6. Under **Schedule**, choose **Run once now** or **Repeat**. Repeating schedules are available from every 15 minutes to every 7 days. The first run is queued immediately.
+7. Select the confirmation that you reviewed the code and authorize it to run with the agent's permissions.
+8. Select **Create and queue task**.
+
+## Follow a run and manage schedules
+
+1. Find the task under **Script tasks** and select it to open **Runs**.
+2. Select a run to see its status, exit code, and captured output. New output appears as the device reports it.
+3. Select **Stop run** to request cancellation of an active run. The device checks for the request while the script runs; a device that is offline cannot receive it immediately. The agent terminates the process tree it can identify, but a script that deliberately detaches child processes may leave them running.
+4. Select **Run now** to queue another run when none is already queued or active.
+5. For a repeating task, select **Pause** or **Resume** to manage its schedule.
+6. Select **Delete**, then **Delete task**, to remove the task and its run history. An active run must be stopped before the task can be deleted.
+
+## Availability and limits
+
+Windows scripts run as a service and can run without a signed-in user. The macOS menu-bar app must remain open with reporting active, or the CLI must remain running in a signed-in session; macOS does not run these tasks as a system daemon. Pausing reports in the menu-bar app also pauses script polling. Offline devices may miss a schedule or queued run. Smart Groups remain a separate fixed, read-only sensor feature.`,
   },
   {
     title: "Troubleshoot reporting and control",

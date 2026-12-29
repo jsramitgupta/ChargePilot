@@ -72,7 +72,7 @@ were present in the live namespaces. Follow the private-visibility checklist in
 ## Frontend and rendering
 The frontend is a Vite-built React application in `frontend/`. It currently
 provides sign-in/registration, dashboard, switches, mappings, Smart Groups and
-read-only sensors, endpoints, events, connector administration, profile,
+read-only sensors, remote Scripts, endpoints, events, connector administration, profile,
 user/tenant administration, agent setup, and super-admin account pages. Authenticated in-app navigation stays
 within React Router, with the dev server serving the SPA for direct page loads.
 FastAPI serves JSON APIs and downloads; installable agent binaries are streamed
@@ -134,17 +134,29 @@ refreshes, so a failed device read does not block switch management.
 Smart Groups can use tenant-scoped dynamic criteria or explicit endpoint IDs
 for enabled, enrolled Windows/macOS agents. Runs queue only fresh endpoints and
 the agents execute the fixed `os_version`, `uptime_seconds`, and
-`system_disk_free_bytes` read-only catalog; arbitrary script payloads are not
-supported. Windows collection runs as a service before user sign-in. macOS
-collection is limited to the menu-bar app or CLI while running in a signed-in
-user session; no system LaunchDaemon is shipped. Sensor results are typed,
-leased, endpoint-authenticated, and retained for 30 days.
+`system_disk_free_bytes` read-only catalog. Windows sensor collection runs as
+a service before user sign-in. macOS collection is limited to the menu-bar app
+or CLI while running in a signed-in user session; no system LaunchDaemon is
+shipped. Sensor results are typed, leased, endpoint-authenticated, and retained
+for 30 days. Separately, tenant admins and Super Admins can create one-time or
+15-minute-to-7-day repeating PowerShell/Python tasks for one enrolled Windows
+or macOS endpoint. Script text is encrypted at rest. Runs use tenant- and
+endpoint-bound leases, have configurable 10-to-600-second timeouts, output
+capped at 256 KiB, and 30-day history retention. Execution is not sandboxed:
+Windows runs as the service account (normally LocalSystem), while macOS runs
+as the signed-in user while its app/CLI is active. Script tasks require agent
+version 0.1.10 or later and do not change the fixed Smart Group sensor catalog.
+The macOS menu-bar app must be reporting for script polling; its **Pause
+reports** action pauses task polling too, while the CLI can poll independently.
+Agents terminate the process tree they can identify at timeout or cancellation;
+scripts that deliberately detach child processes may leave them running.
 The Endpoints detail drawer can open a preselected one-device Smart Group for
 choosing and queuing those approved checks. The same drawer can turn a mapped
 switch or channel on/off through the existing authenticated device-state API;
 connector-assigned switches remain durably queued and manual actions are
-audited. User-provided PowerShell or Python is not executed by the API or
-endpoint agents.
+audited. Tenant admins use the separate Scripts page for authorized remote
+PowerShell or Python tasks; Smart Groups continue to use their fixed sensor
+catalog.
 The Site connectors page offers Docker Compose and Windows executable/service
 deployment, summarizes enrollment/online status, and allows tenant
 admins/managers and Super Admins to rename connectors without changing

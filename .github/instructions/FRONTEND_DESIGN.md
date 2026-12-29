@@ -42,6 +42,7 @@ The route map and session-aware layout are:
 | `/devices` | Review switches, channels, connector assignment, device state, and optional meter readings |
 | `/mappings` | Create, edit, and remove endpoint-to-switch battery rules |
 | `/smart-groups` | Create tenant-scoped Windows/macOS endpoint groups, select fixed read-only sensors, and review recent results; endpoint links preselect a single device |
+| `/scripts` | Tenant admins and Super Admins schedule one-time or repeating PowerShell/Python tasks for one eligible Windows/macOS endpoint and review run status/output |
 | `/events` | Review automation activity and outcomes |
 | `/connectors` | Follow deployment steps, enroll site connectors, review status, and rename connectors |
 | `/profile` | Manage account details, display time zone, and password |
@@ -255,8 +256,11 @@ operational state colors for explicit status indicators.
   preselects that same route. The Smart Life key-retrieval dialog and discovery
   results use the shared theme surfaces and status tokens in both themes.
   Smart Groups distinguish dynamic rules from explicit one-or-more endpoint
-  selection. Offer only the fixed read-only sensor catalog and make the execution
-  boundary visible; never imply that uploaded scripts are supported. Show fresh
+  selection. Offer only the fixed read-only sensor catalog and make its
+  execution boundary visible. The separate tenant-admin Scripts page supports
+  explicitly acknowledged PowerShell/Python tasks for one enrolled Windows or
+  macOS endpoint; clearly warn that scripts are unsandboxed and run with the
+  agent's account permissions. Show fresh
   matching devices, queue feedback, recent typed results, and clear agent
   availability. Windows sensors run through the service without a signed-in
   user; macOS collection requires its menu-bar app or CLI agent running in a

@@ -30,6 +30,7 @@ export type Endpoint = {
   status: 'online' | 'offline'
   credential_enrolled: boolean
   enabled: boolean
+  agent_version?: string | null
   mapped_device: string
   mapped_device_tenant?: string | null
   switch_state: boolean | null
@@ -162,6 +163,54 @@ export type SmartGroup = {
 }
 
 export type SmartGroupTenant = { id: string; name: string }
+
+export type RemoteScriptRunStatus =
+  | 'queued'
+  | 'claimed'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'timed_out'
+  | 'expired'
+
+export type RemoteScriptRun = {
+  id: string
+  task_id: string
+  run_number: number
+  status: RemoteScriptRunStatus
+  exit_code: number | null
+  error: string | null
+  output_bytes: number
+  created_at: string
+  started_at: string | null
+  completed_at: string | null
+}
+
+export type RemoteScriptTask = {
+  id: string
+  tenant_id: string
+  endpoint_id: string
+  endpoint_name: string
+  platform: 'windows' | 'macos' | null
+  name: string
+  language: 'powershell' | 'python'
+  schedule_mode: 'once' | 'interval'
+  interval_minutes: number | null
+  timeout_seconds: number
+  enabled: boolean
+  next_run_at: string | null
+  created_at: string
+  latest_run: RemoteScriptRun | null
+  created_run?: RemoteScriptRun
+}
+
+export type RemoteScriptOutput = {
+  sequence: number
+  stream: 'stdout' | 'stderr' | 'system'
+  content: string
+  created_at: string
+}
 
 export type Device = {
   id: string

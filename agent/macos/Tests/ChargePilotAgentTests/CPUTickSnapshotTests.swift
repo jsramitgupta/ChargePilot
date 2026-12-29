@@ -54,4 +54,39 @@ final class CPUTickSnapshotTests: XCTestCase {
         let data = try JSONEncoder().encode(SensorValue.integer(123))
         XCTAssertEqual(String(decoding: data, as: UTF8.self), "123")
     }
+
+    func testRemoteScriptClaimEnforcesLanguageAndResourceLimits() throws {
+        let valid = ScriptRunClaim(
+            id: UUID(),
+            claimToken: String(repeating: "a", count: 48),
+            language: "python",
+            script: "print('ready')",
+            timeoutSeconds: 30,
+            maxOutputBytes: 256 * 1024
+        )
+        XCTAssertNoThrow(try valid.validate())
+
+        let invalid = ScriptRunClaim(
+            id: UUID(),
+            claimToken: String(repeating: "a", count: 48),
+            language: "shell",
+            script: "echo ready",
+            timeoutSeconds: 30,
+            maxOutputBytes: 256 * 1024
+        )
+        XCTAssertThrowsError(try invalid.validate())
+    }
+
+    func testScriptOutputCaptureDrainsOrderedChunksWithinByteLimit() {
+        let capture = ScriptOutputCapture(maximumBytes: 10)
+
+        XCTAssertFalse(capture.append(Data("out".utf8), stream: "stdout"))
+        XCTAssertTrue(capture.append(Data("12345678".utf8), stream: "stderr"))
+
+        let chunks = capture.drain()
+        XCTAssertEqual(chunks.map(\.stream), ["stdout", "stderr"])
+        XCTAssertEqual(chunks.map(\.content), ["out", "1234567"])
+        XCTAssertTrue(capture.reachedLimit())
+        XCTAssertTrue(capture.drain().isEmpty)
+    }
 }

@@ -1,6 +1,6 @@
 import { QueryClientProvider, useMutation } from '@tanstack/react-query'
 
-import { BatteryCharging, Bell, Building2, Cable, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, PlugZap, Plus, ShieldCheck, Users } from 'lucide-react'
+import { BatteryCharging, Bell, Building2, Cable, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, PlugZap, Plus, ShieldCheck, TerminalSquare, Users } from 'lucide-react'
 
 import { useEffect, useState } from 'react'
 
@@ -17,6 +17,8 @@ import { DevicesPage } from '../features/devices/DevicesPage'
 import { MappingsPage } from '../features/mappings/MappingsPage'
 
 import { SmartGroupsPage } from '../features/smart-groups/SmartGroupsPage'
+
+import { ScriptTasksPage } from '../features/scripts/ScriptTasksPage'
 
 import { EndpointsPage } from '../features/endpoints/EndpointsPage'
 
@@ -60,6 +62,7 @@ export function App() {
             <Route path="/devices" element={<DevicesPage />} />
             <Route path="/mappings" element={<MappingsPage />} />
             <Route path="/smart-groups" element={<SmartGroupsPage />} />
+            <Route path="/scripts" element={<ScriptTasksPage />} />
             <Route path="/endpoints" element={<EndpointsPage />} />
             <Route path="/events" element={<EventsPage />} />
             <Route path="/account" element={<Navigate to="/profile" replace />} />
@@ -142,6 +145,7 @@ function AppShell({ user }: { user: User }) {
             <NavLink to="/users" onClick={() => setMobileOpen(false)} className="rail-link"><Users size={17} aria-hidden="true" /><span>People & invites</span></NavLink>
           </>}
           {user.role === 'super_admin' && <NavLink to="/tenants" onClick={() => setMobileOpen(false)} className="rail-link"><Building2 size={17} aria-hidden="true" /><span>Tenants</span></NavLink>}
+          {(user.role === 'super_admin' || user.role === 'tenant_admin') && <NavLink to="/scripts" onClick={() => setMobileOpen(false)} className="rail-link"><TerminalSquare size={17} aria-hidden="true" /><span>Scripts</span></NavLink>}
         </nav>
         <div className="rail-footer">
           <NavLink to="/profile" className="rail-profile" aria-label="Account settings" onClick={() => setMobileOpen(false)}>

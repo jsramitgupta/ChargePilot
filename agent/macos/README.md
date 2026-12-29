@@ -26,7 +26,7 @@ From the extracted project directory, create a development DMG:
 
 ```sh
 ./scripts/build-dmg.sh
-open dist/ChargePilotAgent-0.1.2.dmg
+open dist/ChargePilotAgent-0.1.10.dmg
 ```
 
 The app's telemetry version and DMG filename use the version in
@@ -60,10 +60,16 @@ Sleep and logout interrupt reporting, and macOS scheduling does not provide a
 real-time guarantee.
 
 While reporting is active, the app checks for the fixed shutdown request every
-15 seconds. The local user must confirm it in a macOS warning dialog; System
-Events then requests OS shutdown, which may prompt applications to save work.
-The Mac must be awake and the menu-bar app running. ChargePilot never sends
-shell text or arbitrary commands to this client.
+15 seconds and checks for script tasks every 15 seconds. The local user must
+confirm a shutdown request in a macOS warning dialog; System Events then
+requests OS shutdown, which may prompt applications to save work. Script tasks
+run as the signed-in user, without a sandbox, and require the menu-bar app or
+CLI agent to remain active. The menu-bar app must be reporting; **Pause
+reports** also stops script polling. Python 3 or PowerShell (`pwsh`) must be
+available on `PATH`; output is uploaded while the script runs and capped by
+the server.
+Timeouts and stop requests terminate the process tree the agent can identify;
+a script that deliberately detaches child processes may leave them running.
 
 The development DMG is universal for Apple Silicon and Intel and may be
 unsigned. Tagged release DMGs are Developer ID-signed and notarized when the

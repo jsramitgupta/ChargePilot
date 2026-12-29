@@ -80,6 +80,7 @@ private final class AgentStatusModel: ObservableObject {
     private var reportingTask: Task<Void, Never>?
     private var commandPollingTask: Task<Void, Never>?
     private var sensorPollingTask: Task<Void, Never>?
+    private var scriptPollingTask: Task<Void, Never>?
     private let shutdownCommandStateKey = "handledShutdownCommandOutcomes"
     private var handledShutdownCommandOutcomes: [String: String] =
         UserDefaults.standard.dictionary(forKey: "handledShutdownCommandOutcomes") as? [String: String] ?? [:]
@@ -204,6 +205,7 @@ private final class AgentStatusModel: ObservableObject {
         isReporting = true
         startCommandPolling(configuration: configuration)
         startSensorPolling(configuration: configuration)
+        startScriptPolling(configuration: configuration)
         reportingTask = Task {
             while !Task.isCancelled {
                 await sendReport(configuration: configuration)
@@ -223,6 +225,8 @@ private final class AgentStatusModel: ObservableObject {
         commandPollingTask = nil
         sensorPollingTask?.cancel()
         sensorPollingTask = nil
+        scriptPollingTask?.cancel()
+        scriptPollingTask = nil
         isReporting = false
         statusMessage = "Reporting is paused."
         statusIsError = false
@@ -244,6 +248,8 @@ private final class AgentStatusModel: ObservableObject {
         commandPollingTask = nil
         sensorPollingTask?.cancel()
         sensorPollingTask = nil
+        scriptPollingTask?.cancel()
+        scriptPollingTask = nil
         isReporting = false
         isWorking = true
         statusMessage = "Deregistering this Mac…"
@@ -418,6 +424,34 @@ private final class AgentStatusModel: ObservableObject {
                 }
             }
             sensorPollingTask = nil
+        }
+    }
+
+    private func startScriptPolling(configuration: LocalConfiguration) {
+        guard scriptPollingTask == nil else { return }
+        scriptPollingTask = Task {
+            while !Task.isCancelled {
+                do {
+                    if try await ChargePilotAgent.collectOneRemoteScript(
+                        configuration: configuration
+                    ) {
+                        statusMessage = "A remote script run finished. Review its status and output in Scripts."
+                        statusIsError = false
+                    }
+                } catch is CancellationError {
+                    break
+                } catch {
+                    statusMessage = "Could not process a remote script task: \(error.localizedDescription)"
+                    statusIsError = true
+                }
+
+                do {
+                    try await Task.sleep(for: .seconds(15))
+                } catch {
+                    break
+                }
+            }
+            scriptPollingTask = nil
         }
     }
 

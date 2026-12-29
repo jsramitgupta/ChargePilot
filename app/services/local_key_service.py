@@ -42,3 +42,18 @@ def decrypt_endpoint_enrollment_code(encrypted_code: str) -> str:
         return _fernet().decrypt(encrypted_code.encode("ascii")).decode("utf-8")
     except (InvalidToken, UnicodeDecodeError) as exc:
         raise RuntimeError("Could not decrypt the endpoint enrollment code; check the configured encryption key.") from exc
+
+
+def encrypt_sensitive_text(value: str) -> str:
+    if not value:
+        raise ValueError("Sensitive text is required.")
+    return _fernet().encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def decrypt_sensitive_text(encrypted_value: str) -> str:
+    try:
+        return _fernet().decrypt(encrypted_value.encode("ascii")).decode("utf-8")
+    except (InvalidToken, UnicodeDecodeError) as exc:
+        raise RuntimeError(
+            "Could not decrypt stored sensitive text; check the configured encryption key."
+        ) from exc

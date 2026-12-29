@@ -31,6 +31,7 @@ from app.api.mappings import router as mappings_router
 from app.api.onboarding import router as onboarding_router
 from app.api.support import router as support_router
 from app.api.smart_groups import router as smart_groups_router
+from app.api.script_tasks import router as script_tasks_router
 from app.api.telemetry import router as telemetry_router
 from app.core.authorization import get_authenticated_user, is_super_admin_user
 from app.core.config import settings
@@ -43,6 +44,7 @@ from app.services.connector_notifications import listen_for_connector_notificati
 from app.services.event_retention import purge_expired_events, purge_expired_telemetry
 from app.services.endpoint_shutdown_service import maintain_shutdown_commands
 from app.services.sensor_service import purge_expired_sensor_executions
+from app.services.remote_script_service import purge_expired_remote_script_runs
 
 BASE_DIR = Path(__file__).resolve().parent
 AGENT_RELEASE_API_URL = (
@@ -184,6 +186,12 @@ async def event_retention_loop() -> None:
                 deleted_sensors = purge_expired_sensor_executions(db)
                 if deleted_sensors:
                     logger.info("Purged %s sensor results older than 30 days.", deleted_sensors)
+                deleted_script_runs = purge_expired_remote_script_runs(db)
+                if deleted_script_runs:
+                    logger.info(
+                        "Purged %s remote script runs older than 30 days.",
+                        deleted_script_runs,
+                    )
         except SQLAlchemyError:
             logger.exception("Could not purge expired automation events.")
         await asyncio.sleep(24 * 60 * 60)
@@ -222,6 +230,7 @@ app.include_router(mappings_router, prefix=settings.api_v1_prefix)
 app.include_router(events_router, prefix=settings.api_v1_prefix)
 app.include_router(support_router, prefix=settings.api_v1_prefix)
 app.include_router(smart_groups_router, prefix=settings.api_v1_prefix)
+app.include_router(script_tasks_router, prefix=settings.api_v1_prefix)
 
 
 @app.get(f"{settings.api_v1_prefix}/agent/setup")

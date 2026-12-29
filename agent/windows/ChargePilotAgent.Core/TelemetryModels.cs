@@ -96,3 +96,54 @@ public sealed record SensorReport(
     [property: JsonPropertyName("claim_token")] string ClaimToken,
     [property: JsonPropertyName("value")] object? Value,
     [property: JsonPropertyName("error")] string? Error = null);
+
+public sealed record ScriptClaimEnvelope(
+    [property: JsonPropertyName("run")] ScriptRunClaim? Run);
+
+public sealed record ScriptRunClaim(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("claim_token")] string ClaimToken,
+    [property: JsonPropertyName("language")] string Language,
+    [property: JsonPropertyName("script")] string Script,
+    [property: JsonPropertyName("timeout_seconds")] int TimeoutSeconds,
+    [property: JsonPropertyName("max_output_bytes")] int MaxOutputBytes)
+{
+    public void Validate()
+    {
+        if (Id == Guid.Empty ||
+            string.IsNullOrWhiteSpace(ClaimToken) ||
+            ClaimToken.Length is < 32 or > 128 ||
+            Language is not ("powershell" or "python") ||
+            string.IsNullOrWhiteSpace(Script) ||
+            System.Text.Encoding.UTF8.GetByteCount(Script) > 32 * 1024 ||
+            TimeoutSeconds is < 10 or > 600 ||
+            MaxOutputBytes != 256 * 1024)
+        {
+            throw new InvalidDataException("The server returned an unsupported script request.");
+        }
+    }
+}
+
+public sealed record ScriptHeartbeatRequest(
+    [property: JsonPropertyName("claim_token")] string ClaimToken);
+
+public sealed record ScriptHeartbeatResponse(
+    [property: JsonPropertyName("cancel_requested")] bool CancelRequested);
+
+public sealed record ScriptOutputRequest(
+    [property: JsonPropertyName("claim_token")] string ClaimToken,
+    [property: JsonPropertyName("sequence")] long Sequence,
+    [property: JsonPropertyName("stream")] string Stream,
+    [property: JsonPropertyName("content")] string Content);
+
+public sealed record ScriptOutputResponse(
+    [property: JsonPropertyName("cancel_requested")] bool CancelRequested);
+
+public sealed record ScriptCompletionRequest(
+    [property: JsonPropertyName("claim_token")] string ClaimToken,
+    [property: JsonPropertyName("outcome")] string Outcome,
+    [property: JsonPropertyName("exit_code")] int? ExitCode,
+    [property: JsonPropertyName("error")] string? Error);
+
+public sealed record ScriptCompletionResponse(
+    [property: JsonPropertyName("status")] string Status);
