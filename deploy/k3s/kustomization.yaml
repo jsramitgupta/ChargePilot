@@ -8,10 +8,10 @@ resources:
   - docs.yaml
 images:
   - name: endusercompute/chargepilot-api
-    newTag: sha-54f73ad01286b899391499cd958416b935bce3bc
+    newTag: sha-b5af9f7692288e4929b56d9c5113d7c0e83fe3bc
   - name: endusercompute/chargepilot-frontend
-    newTag: sha-54f73ad01286b899391499cd958416b935bce3bc
+    newTag: sha-b5af9f7692288e4929b56d9c5113d7c0e83fe3bc
   - name: endusercompute/chargepilot-docs-web
     newTag: sha-7296db79381dc6fa5800b951c509819cf4292280
   - name: endusercompute/chargepilot-docs-cms
-    newTag: sha-003e4166b685f8da1b5652f20001ae1d6f43c6c9
+    newTag: sha-b5af9f7692288e4929b56d9c5113d7c0e83fe3bc
