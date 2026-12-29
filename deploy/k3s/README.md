@@ -20,10 +20,11 @@ copy credentials from the live cluster into this document or Git.
   6 GiB memory, and a 100 GiB virtual disk.
 - Argo CD Application `argocd/chargepilot` uses
   `https://github.com/jsramitgupta/ChargePilot.git`, branch `main`, and path
-  `deploy/k3s`. The image-promotion revision for this snapshot is
-  `96186bc97384f3f55e3f11261fded80ca42ac830`; it updates the frontend tag.
-  The API image was built from
-  `0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`, the frontend image from
+  `deploy/k3s`. Argo CD is synced to route commit
+  `8164681ee238065266535d163a2a387b7beda41b`; the preceding image-promotion
+  revision `bf8b7e46f3520caf8216863e1dd5db5f8d96c6f3` updates the API image
+  tag. The API image was built from
+  `c4e6cb55493b42ccc427156ca83115c406150551`, the frontend image from
   `3ab2d2af335f601088f225c75e430a2ff1194174`, and the docs-CMS image from
   `67ada711c5bf4dbebc302735f4724d8f4e588cf7`. Later documentation-only commits
   can advance the Argo CD source revision without changing these image tags.
@@ -59,12 +60,12 @@ copy credentials from the live cluster into this document or Git.
 - The separately managed Gateway API listener
   `istio-ingress/public-gateway` reports `Accepted` and `Programmed` on HTTPS
   port 443. The ChargePilot Argo CD Application manages its Istio Gateway and
-  VirtualServices, but not this Gateway API resource or its HTTPRoutes.
-- Through a temporary port-forward to the local gateway, the console and API
-  health endpoint returned HTTP 200. The docs hostname returned HTTP 404;
-  there is no docs HTTPRoute attached to `public-gateway`. Direct host access
-  to the Colima load-balancer address timed out, so external host routing is
-  not verified.
+  VirtualServices, plus the docs HTTPRoute; the public Gateway itself is
+  managed separately.
+- The docs HTTPRoute is `Accepted` with `ResolvedRefs=True`. It sends `/api`
+  to `docs-cms:1337` and other paths to `docs-web:3000`. The public docs root
+  and `/api/public/guides` both returned HTTP 200 through Cloudflare. Direct
+  host access to the Colima load-balancer address timed out.
 - The docs PostgreSQL PVC uses node-local `local-path` storage. No independent
   backup/restore destination has been verified, and the first Strapi editor
   account was not checked during this inspection.
@@ -99,7 +100,7 @@ Local browser
 Gateway API: istio-ingress/public-gateway
   TLS listener on 443; generated Service: public-gateway-istio
   console and API HTTPRoutes -> frontend and API ClusterIP Services
-  docs hostname -> no attached HTTPRoute (currently returns 404)
+  docs HTTPRoute -> /api to docs-cms:1337; other paths to docs-web:3000
 
 ChargePilot Argo CD Application
   Istio Gateway: chargepilot/chargepilot-gateway (HTTP on port 80)
@@ -312,12 +313,12 @@ values when necessary.
 
 The Next.js site, Strapi CMS, and dedicated PostgreSQL StatefulSet are deployed
 in the `chargepilot-docs` namespace. All three were Ready after the latest
-rollout; the docs web Service returned HTTP 200 from inside the cluster. A
-request to the docs hostname through the local HTTPS Gateway API listener
-returned HTTP 404. The Gateway has API and console HTTPRoutes but no docs
-HTTPRoute; the existing docs VirtualService alone does not make the docs
-hostname reachable through that listener. The Gateway API resource is managed
-separately from the ChargePilot Argo CD Application. See
+rollout; the docs web Service returned HTTP 200 from inside the cluster. The
+`chargepilot-docs` HTTPRoute is managed by Argo CD, attached to
+`istio-ingress/public-gateway`, and reports `Accepted` with resolved backend
+references. The public docs root and `/api/public/guides` returned HTTP 200
+through Cloudflare. The Gateway API Gateway itself remains managed separately
+from the ChargePilot Argo CD Application. See
 [the docs-site reference](../../.github/instructions/DOCS_SITE.md) for content
 ownership and release behavior.
 

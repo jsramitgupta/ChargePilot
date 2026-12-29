@@ -314,11 +314,12 @@ main-branch publisher updates immutable GitOps tags. `agents-v*` releases
 require a matching versioned guide in `docs-site/cms/release-notes/`.
 The desired public host is `docs-chargepilot.endusercompute.in`; the docs
 site is deployed in the separate `chargepilot-docs` namespace. As of
-2026-12-29, Argo CD reports the application Synced/Healthy and the Next.js
-site and Strapi are Ready. The docs web Service returns HTTP 200 from inside
-the cluster, but the local HTTPS Gateway returns HTTP 404 for the docs
-hostname because no docs HTTPRoute is attached. Do not describe the public
-docs site as reachable until that route is fixed and tested. The docs
+2026-12-29, Argo CD is Synced/Healthy at
+`8164681ee238065266535d163a2a387b7beda41b`; the Next.js site and Strapi are
+Ready. An Argo-managed HTTPRoute attaches the docs hostname to the public
+Gateway, sends `/api` to Strapi, and sends other paths to Next.js. The route is
+Accepted with resolved references; the public docs root and `/api/public/guides`
+both returned HTTP 200 through Cloudflare. The docs
 PostgreSQL PVC is node-local and no independent backup/restore path has been
 verified. The first Strapi editor account was not checked; use an authorized
 internal port-forward before making CMS edits.
