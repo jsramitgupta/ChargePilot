@@ -112,7 +112,8 @@ jobs:
         run: npm run build --prefix docs-site/web
 
       - name: Install documentation CMS dependencies
-        run: npm ci --prefix docs-site/cms
+        # Strapi peers on vulnerable Router 6; Router 7 is patched and runtime-smoke-tested.
+        run: npm ci --force --prefix docs-site/cms
 
       - name: Audit production CMS dependencies
         run: npm audit --prefix docs-site/cms --omit=dev --audit-level=high
