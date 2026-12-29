@@ -199,17 +199,19 @@ jobs:
 
       - name: Scan published ARM64 image for vulnerabilities and secrets
         if: matrix.changed
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          image-ref: ${{ matrix.image }}@${{ steps.image-build.outputs.digest }}
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: CRITICAL,HIGH
-          scanners: vuln,secret
-          trivy-args: --platform linux/arm64
+        env:
+          IMAGE: ${{ matrix.image }}@${{ steps.image-build.outputs.digest }}
+        run: >-
+          trivy image
+          --cache-dir "${GITHUB_WORKSPACE}/.cache/trivy"
+          --platform linux/arm64
+          --format table
+          --exit-code 1
+          --ignore-unfixed
+          --pkg-types os,library
+          --severity CRITICAL,HIGH
+          --scanners vuln,secret
+          "$IMAGE"
 
       - name: Report image publication and scan results
         if: matrix.changed
