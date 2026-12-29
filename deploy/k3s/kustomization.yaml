@@ -12,6 +12,6 @@ images:
   - name: endusercompute/chargepilot-frontend
     newTag: sha-578590ed50a2480ec76057fc1be19a186ae51ebe
   - name: endusercompute/chargepilot-docs-web
-    newTag: sha-7296db79381dc6fa5800b951c509819cf4292280
+    newTag: sha-f2707db4718be35314cc6e540b9af28014893b10
   - name: endusercompute/chargepilot-docs-cms
     newTag: sha-578590ed50a2480ec76057fc1be19a186ae51ebe
