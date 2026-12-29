@@ -50,13 +50,14 @@ cooldown before any command. See
 [platform-agents/README.md](platform-agents/README.md).
 
 Smart Groups dynamically evaluate tenant-scoped platform, device-class,
-numeric OS-version, display-name, battery, charging, and explicit
-inclusion/exclusion criteria against enrolled endpoint state. Windows,
-macOS, Android, and iOS endpoints can be members; the group preview separates
-membership from script eligibility. The former fixed sensor catalog and run
-workflow are retired. Compatibility tables and agent routes remain, while the
-`20261230_dynamic_smart_groups.sql` migration disables assignments and cancels
-queued or claimed sensor work.
+numeric OS-version, display-name, battery, charging, explicit
+inclusion/exclusion, and fresh typed Sensor Script criteria against enrolled
+endpoint state. Windows, macOS, Android, and iOS endpoints can be members; the
+group preview separates membership from script eligibility and identifies
+otherwise-matching devices that lack a required fresh sensor value. The former
+fixed sensor catalog and run workflow remain only for legacy compatibility.
+The `20261230_dynamic_smart_groups.sql` migration disables the legacy
+assignments and cancels queued or claimed legacy sensor work.
 
 Tenant admins and Super Admins can target one eligible endpoint or a Smart
 Group with encrypted PowerShell/Python tasks. One-time tasks fan out to the
@@ -67,6 +68,20 @@ are not sandboxed: Windows uses the service account (normally LocalSystem) and
 macOS uses the signed-in user while the CLI runs or the menu-bar app is open
 and reporting is active. Mapped switch controls use the existing authenticated
 device-state API and durable connector queue.
+
+Sensor Scripts reuse that task lifecycle but are isolated by `task_type` from
+the general Scripts API. Tenant admins and Super Admins create an immutable
+sensor key and typed PowerShell/Python script targeting one eligible endpoint
+or Smart Group. Runs must produce exactly one non-empty stdout value and the
+backend parses it as a bounded string, signed 64-bit integer, boolean, or
+ISO-8601 date-time before updating the endpoint's latest value. A malformed or
+failed run updates status/error but preserves the last successful value.
+Values persist until their Sensor Script or endpoint is deleted; run/output
+history uses the existing 30-day retention. Smart Group comparisons require
+fresh values (twice the interval for repeating scripts, 24 hours for one-time
+scripts), and missing/stale values never match. A tenant-unique sensor key
+prevents ambiguity; v1 does not implement assignment priority or overlapping
+sensor-script resolution.
 
 A second local onboarding path also exists:
 
@@ -105,8 +120,9 @@ The HTTP API modules are in `app/api/`:
 - `endpoints.py` — endpoint management, agent config, and readings
 - `smart_groups.py` — dynamic Smart Group criteria, membership preview, and
   legacy endpoint-sensor compatibility routes
-- `script_tasks.py` — tenant-admin remote script scheduling and endpoint-agent
-  claims, output, cancellation, and completion
+- `script_tasks.py` — tenant-admin remote script and Sensor Script scheduling,
+  typed endpoint values, and endpoint-agent claims, output, cancellation, and
+  completion
 - `app/services/remote_script_service.py` — leases, run lifecycle, bounded
   output, interval scheduling, and retention
 
@@ -167,7 +183,10 @@ The model set in `app/models/` includes:
   history
 - `RemoteScriptTask`, `RemoteScriptRun`, and `RemoteScriptOutput` — encrypted
   script definitions, endpoint- or group-targeted run state, and bounded
-  output history
+  output history; `task_type` distinguishes regular scripts from Sensor
+  Scripts
+- `EndpointSensorValue` — the latest successfully parsed typed value and last
+  attempt status for a tenant sensor key and endpoint
 
 Endpoint rows store platform, optional device class, OS version and sortable
 version key, installation ID, nullable AC state, and explicit automation
@@ -188,6 +207,8 @@ Current services include:
 - `app/services/endpoint_service.py` — endpoint auth validation
 - `app/services/broadcaster.py` — SSE event broadcasting
 - `app/services/automation_processor.py` — idempotent asynchronous rule processing
+- `app/services/sensor_script_service.py` — typed result parsing, comparison
+  validation, and freshness-aware Sensor Script criteria
 - `app/workers.py` — horizontally deployable outbox relay and Kafka consumer
 
 ## 4. Request execution flow
@@ -230,6 +251,20 @@ Current services include:
    other fields, including the local IP address, come from the scan.
 6. The user adds the switch to the database and the local control path is ready.
 
+### Sensor Script collection flow
+
+1. A tenant admin creates a Sensor Script with a tenant-unique immutable key,
+   value type, target, schedule, language, and explicitly acknowledged source.
+2. The existing task service queues endpoint-bound runs and agents claim them
+   through the shared encrypted-script lease API.
+3. The agent returns bounded stdout/stderr chunks and a completion status.
+4. On successful completion, the API parses stdout as exactly one typed value
+   and atomically records it with the run result. Invalid output fails the run
+   and preserves any older successful value.
+5. The endpoint detail view shows the value, last run, and freshness; Smart
+   Group evaluation compares only fresh values and exposes missing/stale member
+   counts in preview.
+
 ## 5. Data and control boundaries
 
 ### Local-only control boundary
@@ -266,10 +301,14 @@ tenants. Command rows use explicit queue/lease/completion states.
 ## 6. Database bootstrap and schema compatibility
 
 The bootstrap creates the current schema, including telemetry outbox and
-per-endpoint automation cursor tables. It remains `create_all()` plus compatibility SQL, not
-a versioned production migration system. The new services still share the
-existing PostgreSQL database; cross-service table ownership and independent
-database scaling are not solved by adding Kafka.
+per-endpoint automation cursor tables. It remains `create_all()` plus
+compatibility SQL, not a versioned production migration system. Existing
+PostgreSQL deployments require reviewed SQL migrations: apply remote script
+tasks and dynamic Smart Groups before `20261231_sensor_scripts.sql`. Back up
+the database and review the guarded rollback before deploying Sensor Scripts.
+The new services still share the existing PostgreSQL database; cross-service
+table ownership and independent database scaling are not solved by adding
+Kafka.
 
 - `create_db_and_tables()` creates tables on startup
 - compatibility checks add missing columns when needed

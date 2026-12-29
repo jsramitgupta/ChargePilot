@@ -32,6 +32,7 @@ from app.api.onboarding import router as onboarding_router
 from app.api.support import router as support_router
 from app.api.smart_groups import router as smart_groups_router
 from app.api.script_tasks import router as script_tasks_router
+from app.api.script_tasks import sensor_router as sensor_scripts_router
 from app.api.telemetry import router as telemetry_router
 from app.core.authorization import get_authenticated_user, is_super_admin_user
 from app.core.config import settings
@@ -231,6 +232,7 @@ app.include_router(events_router, prefix=settings.api_v1_prefix)
 app.include_router(support_router, prefix=settings.api_v1_prefix)
 app.include_router(smart_groups_router, prefix=settings.api_v1_prefix)
 app.include_router(script_tasks_router, prefix=settings.api_v1_prefix)
+app.include_router(sensor_scripts_router, prefix=settings.api_v1_prefix)
 
 
 @app.get(f"{settings.api_v1_prefix}/agent/setup")

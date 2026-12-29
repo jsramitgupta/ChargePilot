@@ -5,14 +5,21 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Query, Session
 
 from app.core.config import settings
 from app.core.os_version import os_version_sort_key
 from app.models.endpoint import Endpoint
+from app.models.remote_script import RemoteScriptTask
+from app.models.sensor_script import EndpointSensorValue
 from app.models.smart_group import SensorAssignment, SensorExecution, SmartGroup
 from app.services.endpoint_eligibility import endpoint_supports_remote_scripts
+from app.services.sensor_script_service import (
+    apply_sensor_filters,
+    endpoint_matches_sensor_filters,
+    sensor_freshness_window,
+)
 from app.services.telemetry_policy import (
     telemetry_freshness_limit_seconds,
     tenant_reporting_interval_minutes,
@@ -57,7 +64,12 @@ def decode_group_criteria(group: SmartGroup) -> dict[str, Any]:
     return criteria
 
 
-def endpoint_matches_criteria(endpoint: Endpoint, criteria: dict[str, Any]) -> bool:
+def endpoint_matches_criteria(
+    endpoint: Endpoint,
+    criteria: dict[str, Any],
+    *,
+    db: Session | None = None,
+) -> bool:
     if (
         endpoint.tenant_id is None
         or endpoint.installation_id is None
@@ -105,7 +117,16 @@ def endpoint_matches_criteria(endpoint: Endpoint, criteria: dict[str, Any]) -> b
     if battery_max is not None and endpoint.battery_percentage > battery_max:
         return False
     charging = criteria.get("charging")
-    return charging is None or endpoint.charging is charging
+    if charging is not None and endpoint.charging is not charging:
+        return False
+    sensor_filters = criteria.get("sensor_filters") or []
+    if sensor_filters and db is None:
+        return False
+    return db is None or endpoint_matches_sensor_filters(
+        db,
+        endpoint=endpoint,
+        filters=sensor_filters,
+    )
 
 
 def endpoint_is_fresh(
@@ -172,6 +193,47 @@ def matching_group_missing_os_version_count(
         .filter(Endpoint.os_version_key.is_(None))
         .count()
     )
+
+
+def matching_group_missing_sensor_values_count(
+    db: Session,
+    group: SmartGroup,
+) -> int:
+    criteria = decode_group_criteria(group)
+    filters = criteria.pop("sensor_filters", []) or []
+    if not filters:
+        return 0
+    query = _matching_group_endpoint_query(
+        db,
+        group,
+        criteria,
+        fresh_only=False,
+    )
+    missing_value_conditions = []
+    now = datetime.now(UTC)
+    for condition in filters:
+        task = (
+            db.query(RemoteScriptTask)
+            .filter(
+                RemoteScriptTask.tenant_id == group.tenant_id,
+                RemoteScriptTask.task_type == "sensor",
+                RemoteScriptTask.sensor_key == condition.get("sensor_key"),
+            )
+            .first()
+        )
+        if task is None:
+            continue
+        has_fresh_value = db.query(EndpointSensorValue.id).filter(
+            EndpointSensorValue.tenant_id == group.tenant_id,
+            EndpointSensorValue.endpoint_id == Endpoint.id,
+            EndpointSensorValue.task_id == task.id,
+            EndpointSensorValue.last_success_at
+            >= now - sensor_freshness_window(task),
+        ).exists()
+        missing_value_conditions.append(~has_fresh_value)
+    if not missing_value_conditions:
+        return 0
+    return query.filter(or_(*missing_value_conditions)).count()
 
 
 def matching_group_script_endpoints(
@@ -256,6 +318,12 @@ def _matching_group_endpoint_query(
     charging = criteria.get("charging")
     if charging is not None:
         query = query.filter(Endpoint.charging.is_(charging))
+    query = apply_sensor_filters(
+        query,
+        db,
+        tenant_id=group.tenant_id,
+        filters=criteria.get("sensor_filters") or [],
+    )
     if fresh_only:
         now = datetime.now(UTC)
         reporting_interval = tenant_reporting_interval_minutes(db, group.tenant_id)

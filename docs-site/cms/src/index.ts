@@ -300,7 +300,7 @@ An unavailable or unsupported reading is not zero. The guided **Find readings** 
     title: "Manage Smart Groups",
     slug: "manage-smart-groups-and-sensors",
     summary:
-      "Build device audiences from reported characteristics and use them to target scripts.",
+      "Build device audiences from reported characteristics and fresh Sensor Script values.",
     audience: "tenant_admin",
     section: "Devices",
     sortOrder: 85,
@@ -309,7 +309,7 @@ An unavailable or unsupported reading is not zero. The guided **Find readings** 
 
 Enroll devices in the workspace. Tenant administrators and managers can create and edit Smart Groups; other workspace users can review them. Group membership is based on the latest reported device details. Offline devices remain group members, but they cannot claim a script run until they report again.
 
-Smart Groups do not run sensor checks or scripts. They define a dynamic audience. Only tenant administrators and Super Admins can create script tasks on the **Scripts** page. Scripts run only on eligible Windows or macOS devices, even when a group also contains Android or iOS devices.
+Smart Groups define a dynamic audience; they do not execute code. They can use existing Sensor Script values as rules. Only tenant administrators and Super Admins can create or manage Sensor Scripts on **Sensor Scripts** and script tasks on **Scripts**. Both run only on eligible Windows or macOS devices, even when a group also contains Android or iOS devices.
 
 ## Create a Smart Group
 
@@ -317,12 +317,19 @@ Smart Groups do not run sensor checks or scripts. They define a dynamic audience
 2. Under **Define a device group**, enter a **Group name** and choose at least one **Operating system**.
 3. Optionally choose one or more **Device type** values. If none are selected, any type can match.
 4. To filter by **OS version**, choose **Is**, **At least**, or **At most**, then enter a numeric version such as \`10.0.26100\` or \`15.6.1\`. The rule only matches devices whose agent has reported an OS version.
-5. Optionally set **Device name contains**, a battery range, and **Power state**. A device must match every rule you set.
+5. Optionally set **Device name contains**, a battery range, and **Power state**. To use reported attributes, add up to ten **Sensor values** filters. Select a Sensor Script, comparison, and value; a device must match every rule you set.
 6. Expand **Include or exclude specific devices** to restrict the group to selected devices or exclude devices that otherwise match.
-7. Review the live device preview. It shows matching and online devices, missing OS-version reports, and how many devices can run scripts.
+7. Review the live device preview. It shows matching and online devices, missing OS-version reports, devices missing fresh sensor values, and how many devices can run scripts.
 8. Select **Create group**.
 
-Only enabled, enrolled devices in the workspace can match. Membership updates as new telemetry arrives; it is not restricted to devices that reported recently. Platform and device-type selections are alternatives within their category; criteria across different categories combine.
+Only enabled, enrolled devices in the workspace can match. Membership updates as new telemetry arrives; it is not restricted to devices that reported recently. Platform and device-type selections are alternatives within their category; criteria across different categories combine. Sensor filters require a recent successful result: twice the interval for a repeating Sensor Script or 24 hours for a one-time Sensor Script. Missing or stale values do not match.
+
+## Use Sensor Script values
+
+1. Ask a tenant administrator or Super Admin to create the Sensor Script on the **Sensor Scripts** page.
+2. Add its value as a rule under **Sensor values**. Each Sensor Script can be used once in a group's criteria.
+3. Choose a comparison supported by its value type: text supports **Is** or **Contains**; whole numbers support equality and ordering; true/false supports equality; date and time supports equality, **Before**, or **After**.
+4. Review the preview. Devices missing a fresh value are excluded until the Sensor Script reports successfully again.
 
 ## Use a group for scripts
 
@@ -337,7 +344,43 @@ A one-time task queues a run for each eligible group member at that time. Repeat
 
 ## Change or remove a group
 
-Select **Edit** to change the name or rules, then **Save changes**. To delete a group, first delete its script tasks from **Scripts**, then select **Delete** and confirm **Delete group**. Deleting a group also removes its archived sensor history from the earlier sensor feature. The current product does not schedule new sensor work.`,
+Select **Edit** to change the name or rules, then **Save changes**. To delete a group, first delete its script tasks and Sensor Scripts that target it, then select **Delete** and confirm **Delete group**. Sensor values belong to their Sensor Script and remain until that script or its endpoint is deleted.`,
+  },
+  {
+    title: "Create and review Sensor Scripts",
+    slug: "manage-sensor-scripts",
+    summary:
+      "Collect typed device attributes once or on a repeating schedule and use fresh values in Smart Groups.",
+    audience: "tenant_admin",
+    section: "Devices",
+    sortOrder: 86,
+    readingMinutes: 4,
+    body: `## Before you start
+
+Only tenant administrators and Super Admins can create, run, inspect, pause, or delete Sensor Scripts. The target must be an enabled, enrolled Windows or macOS endpoint with ChargePilot agent version 0.1.10 or later, or a Smart Group with no more than 500 eligible devices. The agent must be online to claim queued work. Python 3 or PowerShell (\`pwsh\`) must be available on the device.
+
+Sensor Scripts are not sandboxed. Windows runs them as the ChargePilot service account, normally LocalSystem. macOS runs them as the signed-in user while the menu-bar app is open and reporting is active, or while the CLI is running. Review the script and its permissions; use read-only operations and do not print secrets.
+
+## Create a Sensor Script
+
+1. Open **Sensor Scripts**.
+2. Enter a **Sensor name**, a lowercase **Sensor key** unique within the workspace, and an optional description.
+3. Choose a **Value type**: text, whole number, true or false, or date and time.
+4. Under **Target**, choose **One device** or **Smart Group**. Groups can include any platform, but only eligible Windows or macOS devices run the collection.
+5. Choose **PowerShell** or **Python 3**, set a **Time limit**, and write the script. A successful run must print exactly one non-empty value to standard output. Text is limited to 512 characters; integers must fit a signed 64-bit value; booleans must be \`true\` or \`false\`; date-times must be ISO-8601.
+6. Under **Schedule**, choose **Run once now** or **Repeat**. Repeats are available every 15 minutes to 7 days. The first run is queued immediately; repeating Smart Group targets are reevaluated each interval.
+7. Confirm that you reviewed the code and authorize it to run with the selected agent's permissions.
+8. Select **Create and queue Sensor Script**.
+
+## Review a collection
+
+Select a Sensor Script to see its recent per-device run status and captured output. Select **Run now** to queue another collection, **Pause** or **Resume** to manage a repeating schedule, or **Stop run** to request cancellation. A device receives a stop request when it next checks in.
+
+Open **Endpoints**, select a device, and review **Sensor values** for its latest typed value, last run, and freshness. A failed or malformed run updates the run status but does not replace the last successful value. Run and output history is retained for 30 days; the latest successful value remains until the Sensor Script or endpoint is deleted.
+
+## Use values in Smart Groups
+
+Open **Smart Groups** and add one or more **Sensor values** filters. Each Sensor Script key may appear once per group. Text supports equality or contains; whole numbers support equality and ordering; true/false supports equality; date-times support equality, before, or after. Other group rules combine with these filters. A value is fresh for twice the repeat interval or 24 hours after a one-time run. Missing or stale values do not match; use the preview's missing-value count to identify devices that need a successful collection.`,
   },
   {
     title: "Run Scripts on Devices or Groups",

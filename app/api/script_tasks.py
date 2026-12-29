@@ -19,10 +19,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.responses import StreamingResponse
 
-from app.core.authorization import get_authenticated_user, is_super_admin_user
+from app.core.authorization import (
+    get_authenticated_user,
+    is_super_admin_user,
+    tenant_scoped_query,
+)
 from app.core.database import SessionLocal, get_db
 from app.models.endpoint import Endpoint
 from app.models.remote_script import RemoteScriptOutput, RemoteScriptRun, RemoteScriptTask
+from app.models.sensor_script import EndpointSensorValue
 from app.models.smart_group import SmartGroup
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -48,9 +53,18 @@ from app.services.remote_script_service import (
     serialize_run,
     validate_script,
 )
-from app.services.sensor_service import matching_group_script_endpoints
+from app.services.sensor_script_service import (
+    normalize_sensor_key,
+    sensor_value_is_fresh,
+)
+from app.services.sensor_service import (
+    decode_group_criteria,
+    endpoint_matches_criteria,
+    matching_group_script_endpoints,
+)
 
 router = APIRouter(tags=["remote scripts"])
+sensor_router = APIRouter(tags=["sensor scripts"])
 
 
 class ScriptTaskWrite(BaseModel):
@@ -96,6 +110,26 @@ class ScriptTaskWrite(BaseModel):
         if self.schedule_mode == "interval" and self.interval_minutes is None:
             raise ValueError("Choose a repeat interval of at least 15 minutes.")
         return self
+
+
+class SensorScriptWrite(ScriptTaskWrite):
+    sensor_key: StrictStr = Field(min_length=2, max_length=64)
+    sensor_description: StrictStr | None = Field(default=None, max_length=255)
+    sensor_value_type: Literal["string", "integer", "boolean", "datetime"]
+
+    @field_validator("sensor_key")
+    @classmethod
+    def clean_sensor_key(cls, value: str) -> str:
+        try:
+            return normalize_sensor_key(value)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
+
+    @field_validator("sensor_description")
+    @classmethod
+    def clean_sensor_description(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
 
 
 class ScriptTaskEnabled(BaseModel):
@@ -161,8 +195,17 @@ def _target_tenant_id(user: User, requested_tenant_id: str | None) -> str:
     return user.tenant_id
 
 
-def _task_for_user(db: Session, user: User, task_id: str) -> RemoteScriptTask | None:
-    query = db.query(RemoteScriptTask).filter(RemoteScriptTask.id == task_id)
+def _task_for_user(
+    db: Session,
+    user: User,
+    task_id: str,
+    *,
+    task_type: str = "script",
+) -> RemoteScriptTask | None:
+    query = db.query(RemoteScriptTask).filter(
+        RemoteScriptTask.id == task_id,
+        RemoteScriptTask.task_type == task_type,
+    )
     if not is_super_admin_user(user):
         if user.tenant_id is None:
             return None
@@ -306,7 +349,10 @@ async def list_script_tasks(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant not found.")
     tasks = (
         db.query(RemoteScriptTask)
-        .filter(RemoteScriptTask.tenant_id == target_tenant_id)
+        .filter(
+            RemoteScriptTask.tenant_id == target_tenant_id,
+            RemoteScriptTask.task_type == "script",
+        )
         .order_by(RemoteScriptTask.updated_at.desc())
         .limit(100)
         .all()
@@ -648,23 +694,13 @@ async def cancel_script_run(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     _require_script_admin(user)
-    query = db.query(RemoteScriptRun).filter(RemoteScriptRun.id == str(run_id))
-    if not is_super_admin_user(user):
-        if user.tenant_id is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Script run not found.")
-        query = query.filter(RemoteScriptRun.tenant_id == user.tenant_id)
-    run = query.with_for_update().first()
-    if run is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Script run not found.")
-    if run.status == "queued":
-        run.status = "cancelled"
-        run.completed_at = datetime.now(UTC)
-    elif run.status in {"claimed", "running"}:
-        run.cancel_requested_at = datetime.now(UTC)
-    else:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This script run is already finished.")
-    db.commit()
-    return {"status": "cancel_requested"}
+    return _cancel_task_run(
+        run_id,
+        task_type="script",
+        task_label="Script",
+        user=user,
+        db=db,
+    )
 
 
 @router.post("/endpoint-script-runs/claim")
@@ -807,3 +843,557 @@ async def complete_endpoint_script_run(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
     db.commit()
     return {"status": run.status}
+
+
+def _require_sensor_reader(user: User) -> None:
+    if not is_super_admin_user(user) and user.role not in {"tenant_admin", "manager"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Workspace administrator or manager access is required to view sensor values.",
+        )
+
+
+def _sensor_task_for_user(
+    db: Session,
+    user: User,
+    sensor_script_id: str,
+) -> RemoteScriptTask | None:
+    return _task_for_user(db, user, sensor_script_id, task_type="sensor")
+
+
+def _cancel_task_run(
+    run_id: UUID,
+    *,
+    task_type: str,
+    task_label: str,
+    user: User,
+    db: Session,
+) -> dict[str, str]:
+    query = (
+        db.query(RemoteScriptRun)
+        .join(RemoteScriptTask, RemoteScriptTask.id == RemoteScriptRun.task_id)
+        .filter(
+            RemoteScriptRun.id == str(run_id),
+            RemoteScriptTask.task_type == task_type,
+        )
+    )
+    if not is_super_admin_user(user):
+        if user.tenant_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"{task_label} run not found.",
+            )
+        query = query.filter(RemoteScriptRun.tenant_id == user.tenant_id)
+    run = query.with_for_update().first()
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{task_label} run not found.",
+        )
+    if run.status == "queued":
+        run.status = "cancelled"
+        run.completed_at = datetime.now(UTC)
+    elif run.status in {"claimed", "running"}:
+        run.cancel_requested_at = datetime.now(UTC)
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This {task_label.lower()} run is already finished.",
+        )
+    db.commit()
+    return {"status": "cancel_requested"}
+
+
+def _serialize_sensor_script(db: Session, task: RemoteScriptTask) -> dict[str, Any]:
+    result = _serialize_task(db, task)
+    result.update(
+        {
+            "sensor_key": task.sensor_key,
+            "sensor_description": task.sensor_description,
+            "sensor_value_type": task.sensor_value_type,
+        }
+    )
+    return result
+
+
+@sensor_router.get("/sensor-scripts/catalog")
+async def list_sensor_script_catalog(
+    tenant_id: UUID | None = None,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, str | None]]:
+    _require_sensor_reader(user)
+    target_tenant_id = _target_tenant_id(user, str(tenant_id) if tenant_id else None)
+    tasks = (
+        db.query(RemoteScriptTask)
+        .filter(
+            RemoteScriptTask.tenant_id == target_tenant_id,
+            RemoteScriptTask.task_type == "sensor",
+        )
+        .order_by(RemoteScriptTask.sensor_key.asc())
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "sensor_key": task.sensor_key,
+            "name": task.name,
+            "description": task.sensor_description,
+            "value_type": task.sensor_value_type,
+        }
+        for task in tasks
+    ]
+
+
+@sensor_router.get("/sensor-scripts")
+async def list_sensor_scripts(
+    tenant_id: UUID | None = None,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    _require_script_admin(user)
+    target_tenant_id = _target_tenant_id(user, str(tenant_id) if tenant_id else None)
+    if db.query(Tenant.id).filter(Tenant.id == target_tenant_id).first() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant not found.")
+    tasks = (
+        db.query(RemoteScriptTask)
+        .filter(
+            RemoteScriptTask.tenant_id == target_tenant_id,
+            RemoteScriptTask.task_type == "sensor",
+        )
+        .order_by(RemoteScriptTask.updated_at.desc())
+        .limit(100)
+        .all()
+    )
+    return [_serialize_sensor_script(db, task) for task in tasks]
+
+
+@sensor_router.post("/sensor-scripts", status_code=status.HTTP_201_CREATED)
+async def create_sensor_script(
+    payload: SensorScriptWrite,
+    tenant_id: UUID | None = None,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_script_admin(user)
+    target_tenant_id = _target_tenant_id(user, str(tenant_id) if tenant_id else None)
+    if db.query(Tenant.id).filter(Tenant.id == target_tenant_id).first() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant not found.")
+    if (
+        db.query(RemoteScriptTask.id)
+        .filter(
+            RemoteScriptTask.tenant_id == target_tenant_id,
+            RemoteScriptTask.task_type == "sensor",
+            RemoteScriptTask.sensor_key == payload.sensor_key,
+        )
+        .first()
+        is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A Sensor Script with this key already exists in the workspace.",
+        )
+
+    endpoint = None
+    group = None
+    members: list[Endpoint] = []
+    if payload.endpoint_id is not None:
+        endpoint = _require_supported_endpoint(
+            db,
+            endpoint_id=str(payload.endpoint_id),
+            tenant_id=target_tenant_id,
+        )
+        members = [endpoint]
+    else:
+        group = (
+            db.query(SmartGroup)
+            .filter(
+                SmartGroup.id == str(payload.smart_group_id),
+                SmartGroup.tenant_id == target_tenant_id,
+            )
+            .first()
+        )
+        if group is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Choose a Smart Group in this workspace.",
+            )
+        members = matching_group_script_endpoints(db, group, limit=501)
+        if len(members) > 500:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="More than 500 script-ready devices match. Narrow the Smart Group.",
+            )
+        if payload.schedule_mode == "once" and not members:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No script-ready devices currently match this Smart Group.",
+            )
+
+    now = datetime.now(UTC)
+    task = RemoteScriptTask(
+        tenant_id=target_tenant_id,
+        endpoint_id=endpoint.id if endpoint else None,
+        smart_group_id=group.id if group else None,
+        created_by=user.id,
+        name=payload.name,
+        task_type="sensor",
+        sensor_key=payload.sensor_key,
+        sensor_description=payload.sensor_description,
+        sensor_value_type=payload.sensor_value_type,
+        language=payload.language,
+        script_ciphertext=encrypt_sensitive_text(payload.script),
+        schedule_mode=payload.schedule_mode,
+        interval_minutes=payload.interval_minutes,
+        timeout_seconds=payload.timeout_seconds,
+        enabled=True,
+        execution_acknowledged_at=now,
+        next_run_at=now + timedelta(minutes=payload.interval_minutes)
+        if payload.schedule_mode == "interval"
+        and payload.interval_minutes
+        and (endpoint is not None or members)
+        else now
+        if payload.schedule_mode == "interval"
+        else None,
+        next_run_number=1,
+        schedule_error="No script-ready devices currently match this Smart Group."
+        if group is not None and not members
+        else None,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(task)
+    try:
+        db.flush()
+        runs = (
+            [create_run(db, task, endpoint_id=endpoint.id, now=now)]
+            if endpoint is not None
+            else create_group_runs(db, task, members, now=now)
+        )
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A Sensor Script with this key already exists in the workspace.",
+        ) from error
+    db.refresh(task)
+    result = _serialize_sensor_script(db, task)
+    result["created_run"] = serialize_run(runs[0]) if runs else None
+    result["queued_endpoints"] = len(runs)
+    return result
+
+
+@sensor_router.patch("/sensor-scripts/{sensor_script_id}")
+async def set_sensor_script_enabled(
+    sensor_script_id: UUID,
+    payload: ScriptTaskEnabled,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_script_admin(user)
+    task = _sensor_task_for_user(db, user, str(sensor_script_id))
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor Script not found.")
+    if task.schedule_mode != "interval":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only repeating Sensor Scripts can be paused or resumed.",
+        )
+    if task.enabled != payload.enabled:
+        now = datetime.now(UTC)
+        task.enabled = payload.enabled
+        task.updated_at = now
+        if payload.enabled:
+            task.next_run_at = now
+        else:
+            task.next_run_at = None
+            db.query(RemoteScriptRun).filter(
+                RemoteScriptRun.task_id == task.id,
+                RemoteScriptRun.status == "queued",
+            ).update(
+                {
+                    RemoteScriptRun.status: "cancelled",
+                    RemoteScriptRun.completed_at: now,
+                },
+                synchronize_session="fetch",
+            )
+    db.commit()
+    db.refresh(task)
+    return _serialize_sensor_script(db, task)
+
+
+@sensor_router.delete(
+    "/sensor-scripts/{sensor_script_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_sensor_script(
+    sensor_script_id: UUID,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    _require_script_admin(user)
+    task = _sensor_task_for_user(db, user, str(sensor_script_id))
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor Script not found.")
+    linked_group = db.query(SmartGroup).filter(
+        SmartGroup.tenant_id == task.tenant_id
+    ).all()
+    for group in linked_group:
+        try:
+            criteria = decode_group_criteria(group)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A Smart Group has invalid saved criteria; resolve it before deleting this Sensor Script.",
+            ) from error
+        if any(
+            condition.get("sensor_key") == task.sensor_key
+            for condition in criteria.get("sensor_filters", [])
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Remove this Sensor Script from Smart Group criteria before deleting it.",
+            )
+    active_run = (
+        db.query(RemoteScriptRun.id)
+        .filter(
+            RemoteScriptRun.task_id == task.id,
+            RemoteScriptRun.status.in_(("claimed", "running")),
+        )
+        .first()
+    )
+    if active_run is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Stop the active sensor run before deleting this Sensor Script.",
+        )
+    db.delete(task)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@sensor_router.post(
+    "/sensor-scripts/{sensor_script_id}/run",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def run_sensor_script_now(
+    sensor_script_id: UUID,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_script_admin(user)
+    task = _sensor_task_for_user(db, user, str(sensor_script_id))
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor Script not found.")
+    try:
+        if task.smart_group_id is not None:
+            _, members = group_script_endpoints(db, task)
+            if len(members) > 500:
+                raise RemoteScriptConflict(
+                    "More than 500 script-ready devices match. Narrow the Smart Group."
+                )
+            if not members:
+                raise RemoteScriptConflict(
+                    "No script-ready devices currently match this Smart Group."
+                )
+            runs = create_group_runs(db, task, members)
+            if not runs:
+                raise RemoteScriptConflict("All matching devices already have an active run.")
+        else:
+            runs = [create_run(db, task)]
+    except RemoteScriptConflict as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A sensor run is already active on one or more targets.",
+        ) from error
+    response = serialize_run(runs[0])
+    if task.smart_group_id is not None:
+        response["queued_endpoints"] = len(runs)
+    return response
+
+
+@sensor_router.post(
+    "/sensor-scripts/runs/{run_id}/cancel",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def cancel_sensor_script_run(
+    run_id: UUID,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    _require_script_admin(user)
+    return _cancel_task_run(
+        run_id,
+        task_type="sensor",
+        task_label="Sensor Script",
+        user=user,
+        db=db,
+    )
+
+
+@sensor_router.get("/sensor-scripts/{sensor_script_id}/runs")
+async def list_sensor_script_runs(
+    sensor_script_id: UUID,
+    limit: int = Query(default=30, ge=1, le=100),
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    _require_script_admin(user)
+    task = _sensor_task_for_user(db, user, str(sensor_script_id))
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor Script not found.")
+    runs = (
+        db.query(RemoteScriptRun)
+        .filter(RemoteScriptRun.task_id == task.id)
+        .order_by(RemoteScriptRun.run_number.desc())
+        .limit(limit)
+        .all()
+    )
+    return [serialize_run(run) for run in runs]
+
+
+@sensor_router.get(
+    "/sensor-scripts/{sensor_script_id}/runs/{run_id}/outputs"
+)
+async def get_sensor_script_run_outputs(
+    sensor_script_id: UUID,
+    run_id: UUID,
+    after_sequence: int = Query(default=0, ge=0),
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    _require_script_admin(user)
+    task = _sensor_task_for_user(db, user, str(sensor_script_id))
+    if task is None or _run_for_user(
+        db,
+        user,
+        task_id=str(sensor_script_id),
+        run_id=str(run_id),
+    ) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor run not found.")
+    chunks = (
+        db.query(RemoteScriptOutput)
+        .filter(
+            RemoteScriptOutput.run_id == str(run_id),
+            RemoteScriptOutput.sequence > after_sequence,
+        )
+        .order_by(RemoteScriptOutput.sequence.asc())
+        .limit(500)
+        .all()
+    )
+    return [
+        {
+            "sequence": chunk.sequence,
+            "stream": chunk.stream,
+            "content": chunk.content,
+            "created_at": as_utc(chunk.created_at).isoformat(),
+        }
+        for chunk in chunks
+    ]
+
+
+@sensor_router.get("/endpoints/{endpoint_id}/sensor-values")
+async def get_endpoint_sensor_values(
+    endpoint_id: UUID,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    _require_sensor_reader(user)
+    endpoint = tenant_scoped_query(db.query(Endpoint), Endpoint, user).filter(
+        Endpoint.id == str(endpoint_id)
+    ).first()
+    if endpoint is None or endpoint.tenant_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Endpoint not found.")
+
+    tasks = (
+        db.query(RemoteScriptTask)
+        .filter(
+            RemoteScriptTask.tenant_id == endpoint.tenant_id,
+            RemoteScriptTask.task_type == "sensor",
+        )
+        .order_by(RemoteScriptTask.name.asc())
+        .limit(100)
+        .all()
+    )
+    values = {
+        value.task_id: value
+        for value in db.query(EndpointSensorValue).filter(
+            EndpointSensorValue.endpoint_id == endpoint.id,
+            EndpointSensorValue.tenant_id == endpoint.tenant_id,
+        )
+    }
+    rows: list[dict[str, Any]] = []
+    for task in tasks:
+        assigned = task.endpoint_id == endpoint.id
+        if task.smart_group_id is not None:
+            group = (
+                db.query(SmartGroup)
+                .filter(
+                    SmartGroup.id == task.smart_group_id,
+                    SmartGroup.tenant_id == endpoint.tenant_id,
+                )
+                .first()
+            )
+            if group is not None:
+                assigned = endpoint_matches_criteria(
+                    endpoint,
+                    decode_group_criteria(group),
+                    db=db,
+                )
+        value_record = values.get(task.id)
+        if not assigned and value_record is None:
+            continue
+        latest_run = (
+            db.query(RemoteScriptRun)
+            .filter(
+                RemoteScriptRun.task_id == task.id,
+                RemoteScriptRun.endpoint_id == endpoint.id,
+            )
+            .order_by(RemoteScriptRun.run_number.desc())
+            .first()
+        )
+        value = None
+        if value_record is not None and value_record.last_success_at is not None:
+            value = {
+                "string": value_record.string_value,
+                "integer": value_record.integer_value,
+                "boolean": value_record.boolean_value,
+                "datetime": value_record.datetime_value,
+            }[task.sensor_value_type or "string"]
+            if value_record.value_type == "datetime" and value is not None:
+                value = as_utc(value).isoformat()
+        rows.append(
+            {
+                "sensor_key": task.sensor_key,
+                "name": task.name,
+                "description": task.sensor_description,
+                "value_type": task.sensor_value_type,
+                "value": value,
+                "last_success_at": as_utc(value_record.last_success_at).isoformat()
+                if value_record and value_record.last_success_at
+                else None,
+                "is_fresh": bool(
+                    value_record
+                    and sensor_value_is_fresh(task=task, value=value_record)
+                ),
+                "assigned": assigned,
+                "latest_run": serialize_run(latest_run) if latest_run else None,
+                "last_status": latest_run.status
+                if latest_run
+                else value_record.last_run_status
+                if value_record
+                else "not_run",
+                "last_error": latest_run.error
+                if latest_run
+                else value_record.last_error
+                if value_record
+                else None,
+            }
+        )
+    return rows

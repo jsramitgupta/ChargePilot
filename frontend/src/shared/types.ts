@@ -125,6 +125,22 @@ export type SmartGroupCriteria = {
   battery_min?: number | null
   battery_max?: number | null
   charging?: boolean | null
+  sensor_filters?: SensorFilter[]
+}
+
+export type SensorValueType = 'string' | 'integer' | 'boolean' | 'datetime'
+
+export type SensorFilter = {
+  sensor_key: string
+  operator: 'eq' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'before' | 'after'
+  value: string | number | boolean
+}
+
+export type SensorScriptCatalogItem = {
+  sensor_key: string
+  name: string
+  description: string | null
+  value_type: SensorValueType
 }
 
 export type SmartGroup = {
@@ -162,6 +178,7 @@ export type SmartGroupPreview = Pick<
 > & {
   matching_endpoints: SmartGroupMember[]
   members_missing_os_version: number
+  members_missing_sensor_values: number
 }
 
 export type SmartGroupTenant = { id: string; name: string }
@@ -213,6 +230,26 @@ export type RemoteScriptTask = {
   latest_run: RemoteScriptRun | null
   created_run?: RemoteScriptRun | null
   queued_endpoints?: number
+}
+
+export type SensorScript = RemoteScriptTask & {
+  sensor_key: string
+  sensor_description: string | null
+  sensor_value_type: SensorValueType
+}
+
+export type EndpointSensorValue = {
+  sensor_key: string
+  name: string
+  description: string | null
+  value_type: SensorValueType
+  value: string | number | boolean | null
+  last_success_at: string | null
+  is_fresh: boolean
+  assigned: boolean
+  latest_run: RemoteScriptRun | null
+  last_status: RemoteScriptRunStatus | 'not_run'
+  last_error: string | null
 }
 
 export type RemoteScriptOutput = {

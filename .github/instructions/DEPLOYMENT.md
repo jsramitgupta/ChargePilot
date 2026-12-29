@@ -904,8 +904,9 @@ PostgreSQL mapping constraint.
 The original Smart Groups migration adds the `smart_groups`,
 `sensor_assignments`, and `sensor_executions` tables. Those tables remain for
 compatibility and history; the fixed sensor catalog and run workflow are
-retired. For an existing PostgreSQL deployment, apply the dynamic Smart Groups
-migration after the remote-script migration:
+retired. New typed device attributes use Sensor Scripts and require the
+separate migration below. For an existing PostgreSQL deployment, apply the
+dynamic Smart Groups migration after the remote-script migration:
 
 1. Back up PostgreSQL and test both scripts against a restored copy.
 2. Apply `deploy/migrations/20261230_dynamic_smart_groups.sql` through the
@@ -945,6 +946,27 @@ script task definitions, run status, and stored output. Stop scheduling tasks
 and preserve a backup before applying it. Startup `create_all()` creates these
 tables only for a fresh database and does not replace the migration for an
 existing schema.
+
+Sensor Scripts extend `remote_script_tasks` with a task type and typed sensor
+metadata, and add the per-endpoint `endpoint_sensor_values` table. Apply them
+only after the remote-script and dynamic Smart Groups migrations:
+
+1. Take and verify a PostgreSQL backup; test upgrade and rollback against a
+   restored copy.
+2. Apply `deploy/migrations/20261231_sensor_scripts.sql` through the private
+   database service before deploying the updated API.
+3. Deploy the API and frontend. No agent release is required: Sensor Scripts
+   reuse the existing endpoint-script-run claim, output, and completion
+   contract supported by agent version 0.1.10 or later.
+4. Verify that a test Sensor Script creates a typed endpoint value and that a
+   Smart Group preview matches only fresh values.
+
+The rollback file is
+`deploy/migrations/20261231_sensor_scripts_rollback.sql`. It refuses to run
+while Sensor Scripts or Smart Group sensor criteria remain. Remove those
+references and preserve a backup before rollback; the migration does not
+replace startup `create_all()` as an upgrade path for existing PostgreSQL
+schemas.
 
 Legacy Windows endpoints are identified by the
 `Win32_ComputerSystemProduct.UUID`; hostname remains mutable display and

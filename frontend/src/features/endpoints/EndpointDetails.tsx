@@ -2,17 +2,17 @@ import { BatteryCharging, Activity, Cpu, HardDrive, MemoryStick, Power, X } from
 
 import { useEffect, useState } from 'react'
 
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { NavLink } from 'react-router-dom'
 
-import type { EndpointDetails, EndpointReading } from '../../shared/types'
+import type { EndpointDetails, EndpointReading, EndpointSensorValue } from '../../shared/types'
 
 import { ENDPOINTS_REFRESH_INTERVAL, PLATFORM_NAMES, formatTimestamp, formatTimestampWithSeconds, trapDialogFocus, formatPercent, formatBytes, formatPower } from '../../shared/lib'
 
 import { LoadingCard, ErrorCard } from '../../shared/components'
 
-import { setDeviceState } from '../../shared/api'
+import { apiFetch, setDeviceState } from '../../shared/api'
 
 export function EndpointDetailsPanel({
   details,
@@ -30,6 +30,12 @@ export function EndpointDetailsPanel({
   const queryClient = useQueryClient()
   const [now, setNow] = useState(() => Date.now())
   const [switchMessage, setSwitchMessage] = useState('')
+  const sensorValuesQuery = useQuery({
+    queryKey: ['endpoint-sensor-values', details?.id],
+    queryFn: () => apiFetch<EndpointSensorValue[]>(`/api/v1/endpoints/${details?.id}/sensor-values`),
+    enabled: Boolean(canManageGroups && details?.id),
+    refetchInterval: ENDPOINTS_REFRESH_INTERVAL,
+  })
   const switchMutation = useMutation({
     mutationFn: ({
       deviceId,
@@ -162,6 +168,53 @@ export function EndpointDetailsPanel({
           </dl>
         </section>
       </div>
+
+      {canManageGroups && (
+        <section aria-labelledby="endpoint-sensor-values-title">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="endpoint-sensor-values-title" className="font-semibold text-[var(--ink)]">Sensor values</h3>
+            <span className="text-xs text-[var(--muted)]">Successful results stay available when a later run fails.</span>
+          </div>
+          {sensorValuesQuery.error && <ErrorCard message={`Could not load Sensor Script results: ${sensorValuesQuery.error.message}`} />}
+          {sensorValuesQuery.isLoading ? <LoadingCard />
+            : sensorValuesQuery.data?.length ? (
+              <div className="overflow-x-auto rounded-lg border border-[var(--line)]">
+                <table className="w-full min-w-[34rem] text-left text-sm">
+                  <thead className="bg-[var(--surface-muted)] text-xs text-[var(--muted)]">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Sensor</th>
+                      <th className="px-3 py-2 font-medium">Value</th>
+                      <th className="px-3 py-2 font-medium">Last run</th>
+                      <th className="px-3 py-2 font-medium">Collected</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sensorValuesQuery.data.map((sensor) => (
+                      <tr key={sensor.sensor_key} className="border-t border-[var(--line)]">
+                        <td className="px-3 py-3">
+                          <strong className="block text-[var(--ink)]">{sensor.name}</strong>
+                          <span className="font-mono text-xs text-[var(--muted)]">{sensor.sensor_key} · {sensor.value_type}</span>
+                          {sensor.description && <span className="mt-1 block text-xs text-[var(--muted)]">{sensor.description}</span>}
+                        </td>
+                        <td className="max-w-64 break-words px-3 py-3 font-mono text-xs text-[var(--ink)]">
+                          {sensor.value === null ? 'No successful value' : String(sensor.value)}
+                          {sensor.value !== null && <span className={`ml-2 font-sans ${sensor.is_fresh ? 'text-[var(--success-ink)]' : 'text-[var(--muted)]'}`}>{sensor.is_fresh ? 'Fresh' : 'Stale'}</span>}
+                        </td>
+                        <td className="px-3 py-3 capitalize text-[var(--ink)]">
+                          {sensor.last_status.replaceAll('_', ' ')}
+                          {sensor.last_error && <span className="mt-1 block max-w-56 text-xs text-[var(--copper)]">{sensor.last_error}</span>}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 text-[var(--muted)]">{formatTimestampWithSeconds(sensor.last_success_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : !sensorValuesQuery.error ? (
+              <p className="rounded-lg border border-dashed border-[var(--line)] p-4 text-sm text-[var(--muted)]">No Sensor Scripts are assigned to this device yet.</p>
+            ) : null}
+        </section>
+      )}
 
       <section aria-labelledby="mapped-switches-title">
         <h3 id="mapped-switches-title" className="mb-3 font-semibold text-[var(--ink)]">Mapped switches</h3>

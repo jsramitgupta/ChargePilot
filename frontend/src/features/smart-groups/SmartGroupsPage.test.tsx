@@ -109,6 +109,22 @@ describe('Smart Group membership preview', () => {
         return jsonResponse(groups)
       }
       if (path === '/api/v1/smart-groups/preview') return jsonResponse(preview)
+      if (path === '/api/v1/sensor-scripts/catalog') {
+        return jsonResponse([
+          {
+            sensor_key: 'bios_version',
+            name: 'BIOS version',
+            description: null,
+            value_type: 'string',
+          },
+          {
+            sensor_key: 'install_count',
+            name: 'Install count',
+            description: null,
+            value_type: 'integer',
+          },
+        ])
+      }
       if (path === '/api/v1/endpoints') return jsonResponse([endpoint])
       return jsonResponse({ detail: `Unexpected API request: ${path}` }, 404)
     })
@@ -163,6 +179,75 @@ describe('Smart Group membership preview', () => {
         criteria: {
           platforms: ['windows'],
           endpoint_ids: ['endpoint-1'],
+        },
+      })
+    })
+  })
+
+  it('adds a typed Sensor Script filter to preview and group criteria', async () => {
+    renderPrefilledPage()
+
+    await screen.findByText('Membership preview')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add sensor filter' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Add sensor filter' }))
+    fireEvent.change(screen.getByLabelText('Value', { selector: 'input' }), { target: { value: 'v1.2' } })
+    fireEvent.change(screen.getByLabelText('Comparison'), { target: { value: 'contains' } })
+
+    await waitFor(() => {
+      const previewRequests = vi.mocked(fetch).mock.calls.filter(([input, init]) =>
+        String(input).includes('/api/v1/smart-groups/preview') && init?.method === 'POST',
+      )
+      const previewRequest = previewRequests.at(-1)
+      expect(previewRequest).toBeDefined()
+      expect(JSON.parse(String(previewRequest?.[1]?.body))).toMatchObject({
+        criteria: {
+          sensor_filters: [{
+            sensor_key: 'bios_version',
+            operator: 'contains',
+            value: 'v1.2',
+          }],
+        },
+      })
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create group' }))
+    await screen.findByRole('status')
+    const createRequest = vi.mocked(fetch).mock.calls.find(([input, init]) =>
+      String(input).endsWith('/api/v1/smart-groups') && init?.method === 'POST',
+    )
+    expect(JSON.parse(String(createRequest?.[1]?.body))).toMatchObject({
+      criteria: {
+        sensor_filters: [{
+          sensor_key: 'bios_version',
+          operator: 'contains',
+          value: 'v1.2',
+        }],
+      },
+    })
+  })
+
+  it('preserves exact 64-bit integer Sensor Script criteria', async () => {
+    renderPrefilledPage()
+
+    await screen.findByText('Membership preview')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add sensor filter' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Add sensor filter' }))
+    fireEvent.change(screen.getByLabelText('Sensor'), { target: { value: 'install_count' } })
+    fireEvent.change(screen.getByLabelText('Comparison'), { target: { value: 'gte' } })
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: '9223372036854775807' } })
+
+    await waitFor(() => {
+      const previewRequests = vi.mocked(fetch).mock.calls.filter(([input, init]) =>
+        String(input).includes('/api/v1/smart-groups/preview') && init?.method === 'POST',
+      )
+      const previewRequest = previewRequests.at(-1)
+      expect(JSON.parse(String(previewRequest?.[1]?.body))).toMatchObject({
+        criteria: {
+          sensor_filters: [{
+            sensor_key: 'install_count',
+            operator: 'gte',
+            value: '9223372036854775807',
+          }],
         },
       })
     })

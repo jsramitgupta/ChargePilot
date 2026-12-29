@@ -9,9 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.models.endpoint import Endpoint
 from app.models.remote_script import RemoteScriptOutput, RemoteScriptRun, RemoteScriptTask
+from app.models.sensor_script import EndpointSensorValue
 from app.models.smart_group import SmartGroup
 from app.services.endpoint_eligibility import endpoint_supports_remote_scripts
 from app.services.local_key_service import decrypt_sensitive_text
+from app.services.sensor_script_service import parse_sensor_output
 from app.services.sensor_service import (
     endpoint_matches_criteria,
     matching_group_script_endpoints,
@@ -351,6 +353,7 @@ def claim_next_run(
             still_targeted = group is not None and endpoint_matches_criteria(
                 endpoint,
                 json.loads(group.criteria_json),
+                db=db,
             )
         if not still_targeted or run.cancel_requested_at is not None:
             run.status = "cancelled"
@@ -495,6 +498,62 @@ def complete_run(
         .with_for_update()
         .first()
     )
+    if task is not None and task.task_type == "sensor":
+        value_record = (
+            db.query(EndpointSensorValue)
+            .filter(
+                EndpointSensorValue.task_id == task.id,
+                EndpointSensorValue.endpoint_id == endpoint.id,
+                EndpointSensorValue.tenant_id == endpoint.tenant_id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if value_record is None:
+            value_record = EndpointSensorValue(
+                tenant_id=run.tenant_id,
+                task_id=task.id,
+                endpoint_id=endpoint.id,
+                sensor_key=task.sensor_key or "",
+                value_type=task.sensor_value_type or "string",
+                last_run_status=run.status,
+            )
+            db.add(value_record)
+        value_record.last_run_id = run.id
+        value_record.last_run_status = run.status
+        value_record.last_error = run.error
+        value_record.last_attempt_at = current_time
+        value_record.updated_at = current_time
+        if run.status == "succeeded":
+            stdout = "".join(
+                chunk.content
+                for chunk in db.query(RemoteScriptOutput)
+                .filter(
+                    RemoteScriptOutput.run_id == run.id,
+                    RemoteScriptOutput.stream == "stdout",
+                )
+                .order_by(RemoteScriptOutput.sequence.asc())
+                .all()
+            )
+            try:
+                result = parse_sensor_output(task.sensor_value_type or "", stdout)
+            except ValueError as error:
+                run.status = "failed"
+                run.error = str(error)[:255]
+                value_record.last_run_status = "failed"
+                value_record.last_error = run.error
+            else:
+                value_record.string_value = result if isinstance(result, str) else None
+                value_record.integer_value = (
+                    result if isinstance(result, int) and not isinstance(result, bool) else None
+                )
+                value_record.boolean_value = result if isinstance(result, bool) else None
+                value_record.datetime_value = (
+                    result if isinstance(result, datetime) else None
+                )
+                value_record.last_success_at = current_time
+                value_record.last_run_status = "succeeded"
+                value_record.last_error = None
     if task is not None and task.endpoint_id is not None:
         _advance_interval_task(task, now=current_time)
 

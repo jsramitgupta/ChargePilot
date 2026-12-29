@@ -152,8 +152,8 @@ export function MappingsPage() {
     <div className="mapping-workspace">
       <PageHeader
         eyebrow="Automation"
-        title="Automation maps"
-        description="Choose the device, switch and response that should follow its battery."
+        title="Battery rules"
+        description="Choose the device, switch, and response linked to its battery."
       />
 
       <section className="mapping-builder" aria-labelledby="mapping-builder-title">

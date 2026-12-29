@@ -19,8 +19,9 @@ The root app is served by `app.main` and the main routes are registered as:
 - `/api/v1/mappings`
 - `/api/v1/events`
 - `/api/v1/smart-groups`
-- `/api/v1/endpoint-sensors` (legacy agent compatibility; new sensor work is retired)
+- `/api/v1/endpoint-sensors` (legacy fixed-sensor agent compatibility)
 - `/api/v1/script-tasks`
+- `/api/v1/sensor-scripts`
 
 ## 2. Authentication model
 
@@ -620,6 +621,16 @@ match an OS-version condition. Within platform and device-class selections,
 selected values are alternatives. An optional list of up to 500 endpoint IDs
 can restrict membership; a separate list can exclude selected endpoints.
 Explicit targets must be enabled, enrolled endpoints in the group's tenant.
+An optional `sensor_filters` list (at most ten unique `sensor_key` entries)
+adds typed Sensor Script comparisons. Each filter has `sensor_key`, `operator`,
+and `value`; the key must identify a Sensor Script in the same tenant.
+Strings support `eq` and `contains`; integers support `eq`, `gt`, `gte`, `lt`,
+and `lte`; booleans support `eq`; date-times support `eq`, `before`, and
+`after`. Integer criteria accept JSON integers or base-10 strings; strings
+preserve exact signed 64-bit values across JavaScript clients. Sensor criteria
+are ANDed with the other rules. Missing or stale values do not match. Repeating
+values are fresh for twice the task interval; one-time values are fresh for 24
+hours.
 
 - `GET /api/v1/smart-groups/tenants` returns the caller's tenant or, for Super
   Admins, tenant IDs and names.
@@ -628,24 +639,92 @@ Explicit targets must be enabled, enrolled endpoints in the group's tenant.
 - `POST /api/v1/smart-groups/preview` evaluates criteria without saving a
   group. Super Admins provide `tenant_id` as a query parameter. The response
   returns up to 100 matching endpoints, a truncation indicator, the number
-  missing OS-version telemetry among otherwise-matching members, and the
-  script-eligible count (capped at 500).
+  missing OS-version telemetry and the number of otherwise-matching endpoints
+  missing at least one fresh sensor value, plus the script-eligible count
+  (capped at 500).
 - `POST /api/v1/smart-groups` creates a group with `name` and `criteria`.
   Super Admins provide `tenant_id` as a query parameter.
 - `PUT /api/v1/smart-groups/{group_id}` replaces a group's name and criteria.
 - `DELETE /api/v1/smart-groups/{group_id}` deletes a group only after its
   script tasks have been deleted.
 
-The former sensor catalog and run endpoints are retired. The legacy
-`/api/v1/endpoint-sensors/claim` and
+The former hardcoded fixed-sensor catalog and run workflow are retired. The
+legacy `/api/v1/endpoint-sensors/claim` and
 `/api/v1/endpoint-sensors/{execution_id}/report` routes remain for older agents
-and historical compatibility. Apply
+and historical compatibility. Custom Sensor Scripts use the API below. Apply
 `deploy/migrations/20261230_dynamic_smart_groups.sql` before deploying this
 behavior to an existing PostgreSQL database: it disables sensor assignments
 and cancels queued or claimed sensor executions while retaining their records.
-New groups do not create sensor work.
+New groups do not create legacy fixed-sensor work.
 
-## 5. Remote script tasks
+## 5. Remote and Sensor Script tasks
+
+### Sensor Scripts
+
+Sensor Scripts use the existing encrypted script-run lifecycle but are
+separated from regular tasks by `task_type`. Only tenant admins and Super
+Admins can create, run, inspect, pause, or delete Sensor Scripts. Managers may
+read the catalog and endpoint values for Smart Group rules and endpoint
+details. Super Admins pass `tenant_id`.
+
+Each Sensor Script has one enabled, enrolled Windows or macOS endpoint target,
+or one same-tenant Smart Group target. Eligible endpoints must use agent
+version `0.1.10` or later. Group fan-out is capped at 500 eligible endpoints.
+The key is immutable and unique within its tenant; name, description, script,
+value type, and target cannot be edited after creation. Repeating tasks can be
+paused or resumed.
+
+Creation uses `POST /api/v1/sensor-scripts` with `name`, `sensor_key`,
+optional `sensor_description`, `sensor_value_type` (`string`, `integer`,
+`boolean`, or `datetime`), exactly one of `endpoint_id` or `smart_group_id`,
+`language` (`powershell` or `python`), `script`, `schedule_mode` (`once` or
+`interval`), optional `interval_minutes`, `timeout_seconds`, and
+`execution_acknowledged: true`. Schedules are one-time or 15 minutes through
+7 days. The first run is queued immediately; repeating Smart Group tasks
+reevaluate group membership each interval. Scripts are not sandboxed and run
+with the device agent's permissions.
+
+A successful run must emit exactly one non-empty stdout value. Strings are
+limited to 512 characters, integers are signed 64-bit, booleans must be
+`true` or `false` (case-insensitive), and date-times must be ISO-8601; a
+timezone-less date-time is interpreted as UTC. Invalid output marks the run
+failed and does not replace the previous successful value. The typed value
+persists until the task or endpoint is deleted. Run/output history follows the
+existing 30-day retention.
+
+- `GET /api/v1/sensor-scripts/catalog` lists available keys and value types to
+  tenant admins, managers, and Super Admins.
+- `GET /api/v1/sensor-scripts` lists the selected tenant's Sensor Scripts to
+  tenant admins and Super Admins.
+- `POST /api/v1/sensor-scripts` creates a Sensor Script and queues its initial
+  run(s).
+- `PATCH /api/v1/sensor-scripts/{sensor_script_id}` accepts `{ "enabled":
+  boolean }` for repeating tasks; pausing cancels queued runs.
+- `POST /api/v1/sensor-scripts/{sensor_script_id}/run` queues a manual
+  collection when no run is already active for each target.
+- `POST /api/v1/sensor-scripts/runs/{run_id}/cancel` cancels a queued run or
+  asks an active agent to stop at its next check.
+- `GET /api/v1/sensor-scripts/{sensor_script_id}/runs` returns per-device run
+  status. `GET
+  /api/v1/sensor-scripts/{sensor_script_id}/runs/{run_id}/outputs` returns
+  persisted output chunks.
+- `DELETE /api/v1/sensor-scripts/{sensor_script_id}` deletes the task, values,
+  and run history only when it is not referenced by Smart Group criteria and
+  has no active run.
+- `GET /api/v1/endpoints/{endpoint_id}/sensor-values` returns assigned or
+  previously reported values to tenant admins, managers, and Super Admins.
+  Each item includes its typed value, latest run/status, error, assignment,
+  last successful timestamp, and freshness.
+
+Only one filter per Sensor Script key is allowed in a group. V1 deliberately
+uses a tenant-unique key rather than assignment priority; conflicting
+definitions and overlapping Sensor Script assignments are not supported.
+Apply `deploy/migrations/20261231_sensor_scripts.sql` after the remote-script
+and `20261230_dynamic_smart_groups.sql` migrations before deploying to an
+existing PostgreSQL database. The guarded rollback refuses to proceed while
+Sensor Scripts or Smart Group sensor criteria remain.
+
+### Remote script tasks
 
 Only tenant admins and Super Admins can create, schedule, inspect, pause,
 cancel, or delete tasks. Super Admins must select a tenant. Tasks target one

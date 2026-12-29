@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EndpointDetails } from '../../shared/types'
 
@@ -79,8 +79,10 @@ function renderDetails() {
 }
 
 describe('endpoint actions', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   beforeEach(() => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
       status: 'succeeded',
       message: 'Switch turned off.',
     }))
@@ -101,7 +103,9 @@ describe('endpoint actions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Turn off' }))
 
-    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled())
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) =>
+      String(input).includes('/api/v1/devices/switch-1/state'),
+    )).toBe(true))
 
     const request = vi.mocked(fetch).mock.calls.find(([input]) =>
       String(input).includes('/api/v1/devices/switch-1/state'),
@@ -113,5 +117,33 @@ describe('endpoint actions', () => {
       desired_state: false,
     })
     expect(await screen.findByRole('status')).toHaveTextContent('Switch turned off.')
+  })
+
+  it('shows typed sensor results and freshness on the endpoint', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).includes('/sensor-values')) {
+        return jsonResponse([{
+          sensor_key: 'secure_boot',
+          name: 'Secure Boot',
+          description: 'Whether Secure Boot is enabled.',
+          value_type: 'boolean',
+          value: false,
+          last_success_at: '2026-11-01T10:00:00Z',
+          is_fresh: true,
+          assigned: true,
+          latest_run: null,
+          last_status: 'succeeded',
+          last_error: null,
+        }])
+      }
+      return jsonResponse({ status: 'succeeded', message: 'Switch turned off.' })
+    })
+
+    renderDetails()
+
+    expect(await screen.findByRole('heading', { name: 'Sensor values' })).toBeInTheDocument()
+    expect(await screen.findByText('secure_boot · boolean')).toBeInTheDocument()
+    expect(await screen.findByText('false')).toBeInTheDocument()
+    expect(await screen.findByText('Fresh')).toBeInTheDocument()
   })
 })

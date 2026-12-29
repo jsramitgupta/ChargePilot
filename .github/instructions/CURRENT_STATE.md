@@ -97,8 +97,12 @@ authenticated. The built React app remains the only browser UI for the
 ChargePilot management console.
 Legacy page GETs redirect to the matching React route.
 React admin pages use authenticated, tenant-scoped API data and preserve
-server-side authorization and business rules. The UI has responsive
-left-rail navigation and light/dark theme parity.
+server-side authorization and business rules. The responsive left rail groups
+routes by operator use case: Fleet, Automation, Connectivity, and Workspace;
+account and support controls stay in the rail footer. The current route context
+is shown in the top bar, with light/dark theme parity. Use
+`.github/instructions/FRONTEND_DESIGN.md` to place future sections by their
+primary user task rather than by implementation layer.
 The canonical route inventory, typography scale, color tokens, theme behavior,
 responsive decisions, and UI change checklist are in
 `.github/instructions/FRONTEND_DESIGN.md`; update that reference with UI
@@ -143,18 +147,46 @@ The configured switch inventory loads independently of live connector status
 refreshes, so a failed device read does not block switch management.
 Smart Groups dynamically match enabled, enrolled endpoints within one tenant.
 Criteria include platform, device class, numeric OS version, display-name
-substring, battery range, charging state, and explicit endpoint inclusions or
-exclusions. Multiple criteria combine with AND; selected values within one
-category are alternatives. Membership previews show online state and the
-subset eligible for scripts. All four platforms can be group members, but
-remote scripts currently target only Windows/macOS agents at version 0.1.10
-or later. The old fixed sensor catalog and run UI/API are retired. The
-compatibility sensor tables and agent routes remain; the
-`20261230_dynamic_smart_groups.sql` migration disables assignments and cancels
-queued/claimed sensor executions without deleting history. Apply that reviewed
-PostgreSQL migration before deploying this change to an existing database.
-The rollback script restores assignment and execution state, but requires
-group-targeted script tasks to be removed first.
+substring, battery range, charging state, explicit endpoint inclusions or
+exclusions, and typed Sensor Script values. Multiple criteria combine with
+AND; selected values within one category are alternatives. Membership previews
+show online state, script eligibility, missing OS versions, and members
+missing at least one fresh sensor value. All four platforms can be group
+members, but remote scripts and Sensor Scripts currently target only
+Windows/macOS agents at version 0.1.10 or later.
+
+The former fixed, hardcoded sensor catalog and its legacy run workflow remain
+only for compatibility. New device attributes use tenant-admin-created Sensor
+Scripts at `/sensor-scripts`, which share the encrypted remote-script runner
+and store typed per-endpoint values. A Sensor Script has one target (an
+endpoint or Smart Group), one immutable key unique within its tenant, and a
+string, signed 64-bit integer, boolean, or ISO-8601 date-time result. One-time
+and 15-minute-to-7-day schedules are supported; repeating group targets
+re-evaluate membership and fan-out is capped at 500 eligible endpoints. Runs
+must emit exactly one non-empty stdout value (text is limited to 512
+characters); malformed output fails the run without replacing the last
+successful value. Run/output history is retained for 30 days; the latest
+successful value remains with its Sensor Script until the task or endpoint is
+deleted.
+
+Smart Group sensor conditions are limited to ten distinct Sensor Scripts.
+String values support equality/contains, integers support equality and
+ordering, booleans support equality, and date-times support equality/before/
+after. Missing or stale results do not match. Repeating values are fresh for
+twice their schedule interval; one-time values are fresh for 24 hours. A
+tenant-unique key ensures criteria resolve to one task; v1 does not support
+competing assignments or group-priority resolution. Managers can use existing
+Sensor Scripts in group criteria but only tenant admins and Super Admins can
+create, run, inspect, pause, or delete them. Sensor metadata, target, and
+source are immutable after creation; repeating tasks can be paused/resumed.
+
+The `20261230_dynamic_smart_groups.sql` migration disables legacy fixed-sensor
+assignments and cancels queued/claimed legacy sensor executions without
+deleting history. The subsequent `20261231_sensor_scripts.sql` migration adds
+task typing and typed values to an existing PostgreSQL schema; apply it only
+after the remote-script and dynamic-Smart-Group migrations. The Sensor Scripts
+rollback refuses to proceed while Sensor Scripts or group sensor criteria
+remain. Review and back up the database before either schema change.
 
 Tenant admins and Super Admins can create one-time or 15-minute-to-7-day
 repeating PowerShell/Python tasks for one enrolled Windows/macOS endpoint or

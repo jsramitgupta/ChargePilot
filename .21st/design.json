@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "project": {
+    "name": "ChargePilot",
+    "productType": "Local-first endpoint and battery automation control workspace",
+    "stack": ["React", "TypeScript", "Tailwind CSS"]
+  },
+  "sources": {
+    "tokens": ["frontend/src/index.css", "frontend/src/theme.css"],
+    "components": ["frontend/src/shared/components.tsx"],
+    "assets": [],
+    "instructions": [
+      ".github/instructions/FRONTEND_DESIGN.md",
+      ".github/instructions/CURRENT_STATE.md"
+    ]
+  },
+  "design": {
+    "colorMode": "light-dark",
+    "colors": {
+      "forest": "#173f39",
+      "leaf": "#397a61",
+      "copper": "#c98338",
+      "paper": "#edf2ef",
+      "surface": "#ffffff",
+      "ink": "#193833",
+      "line": "#d5dfd8"
+    },
+    "typography": {
+      "family": "Aptos, Segoe UI, system sans-serif",
+      "voice": "Direct, operational, sentence case"
+    },
+    "spacing": "Use the existing 4/8/12/16/24/32px rhythm",
+    "radius": {
+      "panels": "13px",
+      "controls": "9px",
+      "navigation": "8px"
+    },
+    "shadows": "Subtle separation only; prefer borders and spacing for hierarchy",
+    "motion": "Brief interaction feedback; respect reduced-motion preferences",
+    "density": "Operationally dense but readable; preserve table scanability"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": ["React", "Tailwind CSS", "lucide-react"],
+    "patterns": [
+      "Task-grouped responsive left rail",
+      "Route-aware top-bar context",
+      "Theme-token surfaces and semantic status colors"
+    ]
+  },
+  "constraints": {
+    "must": [
+      "Group authenticated navigation by the operator's primary use case: Fleet, Automation, Connectivity, and Workspace.",
+      "Preserve tenant boundaries, backend authorization, and server-authoritative automation.",
+      "Keep left-aligned navigation, responsive behavior, visible keyboard focus, and light/dark parity.",
+      "Use real API data and explicit loading, empty, and error states.",
+      "Place future routes using the use-case guidance in .github/instructions/FRONTEND_DESIGN.md."
+    ],
+    "avoid": [
+      "Do not treat navigation visibility as authorization.",
+      "Do not add external font dependencies or mock data.",
+      "Do not turn every section into the same raised card.",
+      "Do not place a feature by implementation layer when its user task belongs elsewhere."
+    ]
+  },
+  "decisions": [
+    {
+      "topic": "Authenticated navigation",
+      "choice": "Use Fleet, Automation, Connectivity, and Workspace groups, with Account and support actions in the rail footer.",
+      "reason": "Operators find endpoints, rules, scripts, connectors, and tenant setup by the job they are trying to complete."
+    },
+    {
+      "topic": "Shared visual hierarchy",
+      "choice": "Keep mineral green and copper, favor quiet surfaces, and use copper for selected or threshold emphasis.",
+      "reason": "Telemetry and fleet tables need fast scanning without competing decorative cards."
+    }
+  ],
+  "evidence": [
+    {
+      "fact": "project.instructions",
+      "source": ".github/instructions/FRONTEND_DESIGN.md"
+    },
+    {
+      "fact": "shared.tokens",
+      "source": "frontend/src/index.css"
+    }
+  ],
+  "generatedAt": "2026-12-29T11:57:35.332Z"
+}

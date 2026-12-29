@@ -43,6 +43,16 @@ class RemoteScriptTask(Base):
             "(endpoint_id IS NULL AND smart_group_id IS NOT NULL)",
             name="ck_remote_script_task_target",
         ),
+        CheckConstraint(
+            "task_type IN ('script', 'sensor')",
+            name="ck_remote_script_task_type",
+        ),
+        CheckConstraint(
+            "(task_type = 'script' AND sensor_key IS NULL AND sensor_value_type IS NULL) OR "
+            "(task_type = 'sensor' AND sensor_key IS NOT NULL AND "
+            "sensor_value_type IN ('string', 'integer', 'boolean', 'datetime'))",
+            name="ck_remote_script_task_sensor_metadata",
+        ),
         Index(
             "ix_remote_script_tasks_endpoint_due",
             "endpoint_id",
@@ -56,6 +66,14 @@ class RemoteScriptTask(Base):
             "next_run_at",
         ),
         Index("ix_remote_script_tasks_tenant_updated", "tenant_id", "updated_at"),
+        Index(
+            "uq_remote_script_tasks_tenant_sensor_key",
+            "tenant_id",
+            "sensor_key",
+            unique=True,
+            postgresql_where=text("task_type = 'sensor'"),
+            sqlite_where=text("task_type = 'sensor'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -74,6 +92,12 @@ class RemoteScriptTask(Base):
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    task_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="script", server_default="script"
+    )
+    sensor_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sensor_description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sensor_value_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
     language: Mapped[str] = mapped_column(String(16), nullable=False)
     script_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
     schedule_mode: Mapped[str] = mapped_column(String(16), nullable=False)

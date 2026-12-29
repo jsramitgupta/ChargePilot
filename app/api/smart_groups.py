@@ -9,6 +9,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StrictInt,
     StrictStr,
     field_validator,
@@ -33,10 +34,33 @@ from app.services.sensor_service import (
     matching_group_endpoint_count,
     matching_group_endpoints,
     matching_group_missing_os_version_count,
+    matching_group_missing_sensor_values_count,
     matching_group_script_endpoints,
+)
+from app.services.sensor_script_service import (
+    normalize_sensor_key,
+    validate_sensor_filters,
 )
 
 router = APIRouter(tags=["smart groups"])
+
+
+class SensorCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sensor_key: str = Field(min_length=2, max_length=64)
+    operator: Literal[
+        "eq", "contains", "gt", "gte", "lt", "lte", "before", "after"
+    ]
+    value: StrictBool | StrictInt | StrictStr
+
+    @field_validator("sensor_key")
+    @classmethod
+    def clean_sensor_key(cls, value: str) -> str:
+        try:
+            return normalize_sensor_key(value)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
 
 
 class GroupCriteria(BaseModel):
@@ -57,6 +81,7 @@ class GroupCriteria(BaseModel):
     battery_min: int | None = Field(default=None, ge=0, le=100)
     battery_max: int | None = Field(default=None, ge=0, le=100)
     charging: bool | None = None
+    sensor_filters: list["SensorCondition"] = Field(default_factory=list, max_length=10)
 
     @field_validator("platforms", "device_classes")
     @classmethod
@@ -83,6 +108,14 @@ class GroupCriteria(BaseModel):
     def unique_excluded_endpoints(cls, value: list[UUID]) -> list[UUID]:
         if len(set(value)) != len(value):
             raise ValueError("Excluded devices must be unique.")
+        return value
+
+    @field_validator("sensor_filters")
+    @classmethod
+    def unique_sensor_filters(cls, value: list[SensorCondition]) -> list[SensorCondition]:
+        keys = [condition.sensor_key for condition in value]
+        if len(set(keys)) != len(keys):
+            raise ValueError("A Sensor Script can appear only once in group criteria.")
         return value
 
     @field_validator("name_contains")
@@ -211,6 +244,29 @@ def _validate_group_targets(
         )
 
 
+def _validate_group_criteria(
+    db: Session,
+    *,
+    tenant_id: str,
+    criteria: GroupCriteria,
+) -> None:
+    _validate_group_targets(db, tenant_id=tenant_id, criteria=criteria)
+    try:
+        normalized = validate_sensor_filters(
+            db,
+            tenant_id=tenant_id,
+            filters=[condition.model_dump() for condition in criteria.sensor_filters],
+        )
+        criteria.sensor_filters = [
+            SensorCondition.model_validate(condition) for condition in normalized
+        ]
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error),
+        ) from error
+
+
 def _group_for_user(db: Session, user: User, group_id: str) -> SmartGroup | None:
     query = db.query(SmartGroup).filter(SmartGroup.id == group_id)
     if not is_super_admin_user(user):
@@ -284,7 +340,7 @@ async def preview_smart_group(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tenant not found."
         )
-    _validate_group_targets(db, tenant_id=target_tenant_id, criteria=payload.criteria)
+    _validate_group_criteria(db, tenant_id=target_tenant_id, criteria=payload.criteria)
     preview_group = SmartGroup(
         tenant_id=target_tenant_id,
         name="Membership preview",
@@ -328,6 +384,10 @@ async def preview_smart_group(
             db,
             preview_group,
         ),
+        "members_missing_sensor_values": matching_group_missing_sensor_values_count(
+            db,
+            preview_group,
+        ),
         "matching_endpoints": preview_members,
     }
 
@@ -359,7 +419,7 @@ async def create_smart_group(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tenant not found."
         )
-    _validate_group_targets(db, tenant_id=target_tenant_id, criteria=payload.criteria)
+    _validate_group_criteria(db, tenant_id=target_tenant_id, criteria=payload.criteria)
     group = SmartGroup(
         tenant_id=target_tenant_id,
         name=payload.name,
@@ -385,7 +445,7 @@ async def update_smart_group(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Smart group not found."
         )
-    _validate_group_targets(db, tenant_id=group.tenant_id, criteria=payload.criteria)
+    _validate_group_criteria(db, tenant_id=group.tenant_id, criteria=payload.criteria)
     group.name = payload.name
     group.criteria_json = payload.criteria.model_dump_json()
     group.updated_at = datetime.now(UTC)

@@ -1,10 +1,10 @@
 import { QueryClientProvider, useMutation } from '@tanstack/react-query'
 
-import { BatteryCharging, Bell, Building2, Cable, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, PlugZap, Plus, ShieldCheck, TerminalSquare, Users } from 'lucide-react'
+import { Activity, BatteryCharging, Bell, Building2, Cable, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, PlugZap, Plus, ShieldCheck, TerminalSquare, Users } from 'lucide-react'
 
 import { useEffect, useState } from 'react'
 
-import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
+import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
 import { queryClient } from './queryClient'
 
@@ -19,6 +19,8 @@ import { MappingsPage } from '../features/mappings/MappingsPage'
 import { SmartGroupsPage } from '../features/smart-groups/SmartGroupsPage'
 
 import { ScriptTasksPage } from '../features/scripts/ScriptTasksPage'
+
+import { SensorScriptsPage } from '../features/sensor-scripts/SensorScriptsPage'
 
 import { EndpointsPage } from '../features/endpoints/EndpointsPage'
 
@@ -48,6 +50,23 @@ import { ThemeToggleButton } from './theme'
 
 import { useAppTheme } from './useAppTheme'
 
+const routeContext: Record<string, { group: string; label: string }> = {
+  '/': { group: 'Fleet', label: 'Overview' },
+  '/endpoints': { group: 'Fleet', label: 'Endpoints' },
+  '/devices': { group: 'Fleet', label: 'Switches' },
+  '/mappings': { group: 'Automation', label: 'Battery rules' },
+  '/smart-groups': { group: 'Automation', label: 'Smart Groups' },
+  '/scripts': { group: 'Automation', label: 'Scripts' },
+  '/sensor-scripts': { group: 'Automation', label: 'Sensor Scripts' },
+  '/events': { group: 'Automation', label: 'Activity' },
+  '/connectors': { group: 'Connectivity', label: 'Site connectors' },
+  '/agent': { group: 'Workspace', label: 'Set up a device' },
+  '/users': { group: 'Workspace', label: 'People & invites' },
+  '/tenants': { group: 'Workspace', label: 'Tenants' },
+  '/profile': { group: 'Account', label: 'Account settings' },
+  '/support': { group: 'Account', label: 'Contact support' },
+}
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -63,6 +82,7 @@ export function App() {
             <Route path="/mappings" element={<MappingsPage />} />
             <Route path="/smart-groups" element={<SmartGroupsPage />} />
             <Route path="/scripts" element={<ScriptTasksPage />} />
+            <Route path="/sensor-scripts" element={<SensorScriptsPage />} />
             <Route path="/endpoints" element={<EndpointsPage />} />
             <Route path="/events" element={<EventsPage />} />
             <Route path="/account" element={<Navigate to="/profile" replace />} />
@@ -97,7 +117,9 @@ function ProtectedLayout() {
 function AppShell({ user }: { user: User }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [isDark, setIsDark] = useAppTheme()
+  const location = useLocation()
   const navigate = useNavigate()
+  const pageContext = routeContext[location.pathname] ?? { group: 'Workspace', label: 'ChargePilot' }
   const logoutMutation = useMutation({
     mutationFn: () => apiFetch<{ status: string }>('/api/v1/auth/logout', { method: 'POST' }),
     onSuccess: () => {
@@ -113,14 +135,43 @@ function AppShell({ user }: { user: User }) {
     }
   }, [user.timezone])
 
-  const navItems = [
-    { to: '/', label: 'Overview', icon: LayoutGrid },
-    { to: '/endpoints', label: 'Endpoints', icon: MonitorSmartphone },
-    { to: '/devices', label: 'Switches', icon: PlugZap },
-    { to: '/mappings', label: 'Automation maps', icon: Cable },
-    { to: '/smart-groups', label: 'Smart Groups', icon: Cpu },
-    { to: '/connectors', label: 'Site connectors', icon: Network },
-    { to: '/events', label: 'Activity', icon: Bell },
+  const isWorkspaceManager = user.role === 'super_admin' || user.role === 'tenant_admin' || user.role === 'manager'
+  const canManageScripts = user.role === 'super_admin' || user.role === 'tenant_admin'
+  const navGroups = [
+    {
+      label: 'Fleet',
+      items: [
+        { to: '/', label: 'Overview', icon: LayoutGrid },
+        { to: '/endpoints', label: 'Endpoints', icon: MonitorSmartphone },
+        { to: '/devices', label: 'Switches', icon: PlugZap },
+      ],
+    },
+    {
+      label: 'Automation',
+      items: [
+        { to: '/mappings', label: 'Battery rules', icon: Cable },
+        { to: '/smart-groups', label: 'Smart Groups', icon: Cpu },
+        ...(canManageScripts
+          ? [
+              { to: '/scripts', label: 'Scripts', icon: TerminalSquare },
+              { to: '/sensor-scripts', label: 'Sensor Scripts', icon: Activity },
+            ]
+          : []),
+        { to: '/events', label: 'Activity', icon: Bell },
+      ],
+    },
+    {
+      label: 'Connectivity',
+      items: [{ to: '/connectors', label: 'Site connectors', icon: Network }],
+    },
+    {
+      label: 'Workspace',
+      items: [
+        { to: '/agent', label: 'Set up a device', icon: Plus },
+        ...(isWorkspaceManager ? [{ to: '/users', label: 'People & invites', icon: Users }] : []),
+        ...(user.role === 'super_admin' ? [{ to: '/tenants', label: 'Tenants', icon: Building2 }] : []),
+      ],
+    },
   ]
 
   return (
@@ -133,24 +184,23 @@ function AppShell({ user }: { user: User }) {
         </NavLink>
         <div className="rail-tenant"><span className="rail-tenant-dot" /><span><small>Workspace</small><strong>{user.tenant_name ?? 'System'}</strong></span></div>
         <nav id="mainNav" className="rail-nav" aria-label="Main navigation">
-          <p className="rail-caption">Monitor</p>
-          {navItems.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to === '/'} onClick={() => setMobileOpen(false)} className="rail-link">
-              <Icon size={17} aria-hidden="true" /><span>{label}</span>
-            </NavLink>
+          {navGroups.map((group) => (
+            <div key={group.label} className="rail-nav-group">
+              <h2 className="rail-caption">{group.label}</h2>
+              <div className="rail-links">
+                {group.items.map(({ to, label, icon: Icon }) => (
+                  <NavLink key={to} to={to} end={to === '/'} onClick={() => setMobileOpen(false)} className="rail-link">
+                    <Icon size={17} aria-hidden="true" /><span>{label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
-          <NavLink to="/agent" onClick={() => setMobileOpen(false)} className="rail-link"><Plus size={17} aria-hidden="true" /><span>Set up a device</span></NavLink>
-          {(user.role === 'super_admin' || user.role === 'tenant_admin' || user.role === 'manager') && <>
-            <p className="rail-caption rail-caption-spaced">Manage</p>
-            <NavLink to="/users" onClick={() => setMobileOpen(false)} className="rail-link"><Users size={17} aria-hidden="true" /><span>People & invites</span></NavLink>
-          </>}
-          {user.role === 'super_admin' && <NavLink to="/tenants" onClick={() => setMobileOpen(false)} className="rail-link"><Building2 size={17} aria-hidden="true" /><span>Tenants</span></NavLink>}
-          {(user.role === 'super_admin' || user.role === 'tenant_admin') && <NavLink to="/scripts" onClick={() => setMobileOpen(false)} className="rail-link"><TerminalSquare size={17} aria-hidden="true" /><span>Scripts</span></NavLink>}
         </nav>
         <div className="rail-footer">
           <NavLink to="/profile" className="rail-profile" aria-label="Account settings" onClick={() => setMobileOpen(false)}>
             <span className="profile-initial">{user.username.slice(0, 1).toUpperCase()}</span>
-            <span className="profile-copy"><strong>Account</strong><small>{user.username}</small></span>
+            <span className="profile-copy"><strong>Account settings</strong><small>{user.username}</small></span>
           </NavLink>
           <NavLink to="/support" className="rail-footer-link" onClick={() => setMobileOpen(false)}><Mail size={15} />Contact support</NavLink>
           <button type="button" className="rail-footer-link" onClick={() => logoutMutation.mutate()} disabled={logoutMutation.isPending}><LogOut size={15} />{logoutMutation.isPending ? 'Signing out…' : 'Sign out'}</button>
@@ -159,7 +209,11 @@ function AppShell({ user }: { user: User }) {
       <div className="workspace-body">
         <header className="workspace-topbar">
           <button className="nav-toggle" type="button" aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileOpen} aria-controls="mainNav" onClick={() => setMobileOpen((value) => !value)}><Menu size={19} aria-hidden="true" /></button>
-          <div className="topbar-context"><span className="topbar-live"><i />Control plane</span><span>Battery automation</span></div>
+          <div className="topbar-context" aria-label={`Current section: ${pageContext.group}, ${pageContext.label}`}>
+            <span className="topbar-context-group">{pageContext.group}</span>
+            <span className="topbar-context-divider" aria-hidden="true">/</span>
+            <strong className="topbar-context-current">{pageContext.label}</strong>
+          </div>
           <div className="topbar-actions">
             <ThemeToggleButton isDark={isDark} onToggle={() => setIsDark((value) => !value)} />
             <span className="topbar-role"><ShieldCheck size={14} aria-hidden="true" />{user.role.replaceAll('_', ' ')}</span>

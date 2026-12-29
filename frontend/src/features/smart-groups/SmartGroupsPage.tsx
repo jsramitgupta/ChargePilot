@@ -13,6 +13,9 @@ import {
   type SmartGroupCriteria,
   type SmartGroupPreview,
   type SmartGroupTenant,
+  type SensorFilter,
+  type SensorScriptCatalogItem,
+  type SensorValueType,
 } from '../../shared/types'
 
 const PLATFORMS = [
@@ -32,6 +35,39 @@ const DEVICE_CLASSES = [
 type Platform = typeof PLATFORMS[number]['value']
 type DeviceClass = typeof DEVICE_CLASSES[number]['value']
 type VersionOperator = NonNullable<SmartGroupCriteria['os_version_operator']>
+type SensorFilterDraft = Pick<SensorFilter, 'sensor_key' | 'operator'> & { value: string }
+
+function operatorsForSensor(type: SensorValueType): SensorFilter['operator'][] {
+  if (type === 'string') return ['eq', 'contains']
+  if (type === 'integer') return ['eq', 'gt', 'gte', 'lt', 'lte']
+  if (type === 'datetime') return ['eq', 'before', 'after']
+  return ['eq']
+}
+
+function parseSensorFilter(
+  draft: SensorFilterDraft,
+  catalog: SensorScriptCatalogItem[],
+): SensorFilter | null {
+  const definition = catalog.find((sensor) => sensor.sensor_key === draft.sensor_key)
+  if (!definition || !operatorsForSensor(definition.value_type).includes(draft.operator)) return null
+  if (definition.value_type === 'integer') {
+    const value = draft.value.trim()
+    if (!/^[+-]?\d+$/.test(value)) return null
+    const integer = BigInt(value)
+    if (integer < -9223372036854775808n || integer > 9223372036854775807n) return null
+    return { sensor_key: draft.sensor_key, operator: draft.operator, value: integer.toString() }
+  }
+  if (definition.value_type === 'boolean') {
+    return draft.value === 'true' || draft.value === 'false'
+      ? { sensor_key: draft.sensor_key, operator: draft.operator, value: draft.value === 'true' }
+      : null
+  }
+  if (definition.value_type === 'datetime') {
+    const isoDateTime = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/
+    if (!isoDateTime.test(draft.value) || Number.isNaN(Date.parse(draft.value))) return null
+  }
+  return { sensor_key: draft.sensor_key, operator: draft.operator, value: draft.value }
+}
 
 function platformLabel(platform: Platform) {
   return PLATFORMS.find((item) => item.value === platform)?.label ?? platform
@@ -69,6 +105,7 @@ export function SmartGroupsPage() {
   const [batteryMin, setBatteryMin] = useState('')
   const [batteryMax, setBatteryMax] = useState('')
   const [charging, setCharging] = useState<'any' | 'charging' | 'not_charging'>('any')
+  const [sensorFilterDrafts, setSensorFilterDrafts] = useState<SensorFilterDraft[]>([])
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
   const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState('')
@@ -83,6 +120,7 @@ export function SmartGroupsPage() {
     battery_min: null,
     battery_max: null,
     charging: null,
+    sensor_filters: [],
   })
 
   const tenantsQuery = useQuery({
@@ -102,6 +140,11 @@ export function SmartGroupsPage() {
     queryKey: ['smart-group-endpoints'],
     queryFn: () => apiFetch<Endpoint[]>('/api/v1/endpoints'),
     refetchInterval: ENDPOINTS_REFRESH_INTERVAL,
+  })
+  const sensorCatalogQuery = useQuery({
+    queryKey: ['sensor-script-catalog', selectedTenantId],
+    queryFn: () => apiFetch<SensorScriptCatalogItem[]>(`/api/v1/sensor-scripts/catalog${tenantQuery}`),
+    enabled: Boolean(canManage && (!isSuperAdmin || selectedTenantId)),
   })
 
   const endpoints = useMemo(() => (endpointsQuery.data ?? []).filter((endpoint) => (
@@ -126,6 +169,9 @@ export function SmartGroupsPage() {
     battery_min: batteryMin === '' ? null : Number(batteryMin),
     battery_max: batteryMax === '' ? null : Number(batteryMax),
     charging: charging === 'any' ? null : charging === 'charging',
+    sensor_filters: sensorFilterDrafts
+      .map((draft) => parseSensorFilter(draft, sensorCatalogQuery.data ?? []))
+      .filter((filter): filter is SensorFilter => filter !== null),
   }
   const criteriaSnapshot = JSON.stringify(criteria)
 
@@ -198,6 +244,7 @@ export function SmartGroupsPage() {
     setBatteryMin('')
     setBatteryMax('')
     setCharging('any')
+    setSensorFilterDrafts([])
   }
 
   function editGroup(group: SmartGroup) {
@@ -216,6 +263,11 @@ export function SmartGroupsPage() {
     setBatteryMin(group.criteria.battery_min == null ? '' : String(group.criteria.battery_min))
     setBatteryMax(group.criteria.battery_max == null ? '' : String(group.criteria.battery_max))
     setCharging(group.criteria.charging == null ? 'any' : group.criteria.charging ? 'charging' : 'not_charging')
+    setSensorFilterDrafts((group.criteria.sensor_filters ?? []).map((filter) => ({
+      sensor_key: filter.sensor_key,
+      operator: filter.operator,
+      value: String(filter.value),
+    })))
     window.scrollTo({
       top: 0,
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
@@ -252,6 +304,26 @@ export function SmartGroupsPage() {
     setIncludedEndpointIds((current) => current.filter((value) => value !== endpointId))
   }
 
+  function addSensorFilter() {
+    const usedKeys = new Set(sensorFilterDrafts.map(({ sensor_key }) => sensor_key))
+    const sensor = (sensorCatalogQuery.data ?? []).find(({ sensor_key }) => !usedKeys.has(sensor_key))
+    if (!sensor) return
+    setSensorFilterDrafts((current) => [
+      ...current,
+      { sensor_key: sensor.sensor_key, operator: 'eq', value: '' },
+    ])
+  }
+
+  function updateSensorFilter(index: number, update: Partial<SensorFilterDraft>) {
+    setSensorFilterDrafts((current) => current.map((filter, filterIndex) => (
+      filterIndex === index ? { ...filter, ...update } : filter
+    )))
+  }
+
+  const hasInvalidSensorFilters = sensorFilterDrafts.some(
+    (filter) => parseSensorFilter(filter, sensorCatalogQuery.data ?? []) === null,
+  )
+
   if (groupsQuery.isLoading || endpointsQuery.isLoading) return <LoadingCard />
   if (groupsQuery.error && !groupsQuery.data) return <ErrorCard message={groupsQuery.error.message} />
   if (endpointsQuery.error && !endpointsQuery.data) return <ErrorCard message={endpointsQuery.error.message} />
@@ -270,11 +342,12 @@ export function SmartGroupsPage() {
       {!canManage && (
         <p className="panel-muted p-4 text-sm">You can review Smart Groups. Ask a workspace manager to create or change a group.</p>
       )}
-      {(tenantsQuery.error || groupsQuery.error || endpointsQuery.error || previewQuery.error) && (
+      {(tenantsQuery.error || groupsQuery.error || endpointsQuery.error || sensorCatalogQuery.error || previewQuery.error) && (
         <ErrorCard message={
           tenantsQuery.error?.message
             ?? groupsQuery.error?.message
             ?? endpointsQuery.error?.message
+            ?? sensorCatalogQuery.error?.message
             ?? previewQuery.error?.message
             ?? 'Could not load Smart Group data.'
         } />
@@ -306,6 +379,7 @@ export function SmartGroupsPage() {
                       setTenantId(event.target.value)
                       setIncludedEndpointIds([])
                       setExcludedEndpointIds([])
+                      setSensorFilterDrafts([])
                     }}
                     required
                     disabled={Boolean(editingGroupId)}
@@ -453,6 +527,108 @@ export function SmartGroupsPage() {
                 </label>
               </fieldset>
 
+              <fieldset className="space-y-3 rounded-lg border border-[var(--line)] p-3">
+                <legend className="px-1 text-sm font-semibold">Sensor values</legend>
+                <p className="text-xs leading-5 text-[var(--muted)]">Only recent successful values match. Repeating sensors stay fresh for twice their interval; one-time results are fresh for 24 hours.</p>
+                {sensorFilterDrafts.map((filter, index) => {
+                  const definition = sensorCatalogQuery.data?.find((sensor) => sensor.sensor_key === filter.sensor_key)
+                  const operatorOptions: SensorFilter['operator'][] = definition
+                    ? operatorsForSensor(definition.value_type)
+                    : ['eq']
+                  const keysUsedElsewhere = new Set(
+                    sensorFilterDrafts
+                      .filter((_item, filterIndex) => filterIndex !== index)
+                      .map((item) => item.sensor_key),
+                  )
+                  return (
+                    <div key={`${filter.sensor_key}-${index}`} className="grid gap-2 rounded-md border border-[var(--line)] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(7rem,0.7fr)_minmax(0,1fr)_auto]">
+                      <label className="label" htmlFor={`sensor-filter-key-${index}`}>
+                        Sensor
+                        <select
+                          id={`sensor-filter-key-${index}`}
+                          className="field"
+                          value={filter.sensor_key}
+                          onChange={(event) => {
+                            const next = sensorCatalogQuery.data?.find((sensor) => sensor.sensor_key === event.target.value)
+                            updateSensorFilter(index, {
+                              sensor_key: event.target.value,
+                              operator: 'eq',
+                              value: next?.value_type === 'boolean' ? 'true' : '',
+                            })
+                          }}
+                        >
+                          {(sensorCatalogQuery.data ?? []).map((sensor) => (
+                            <option key={sensor.sensor_key} value={sensor.sensor_key} disabled={keysUsedElsewhere.has(sensor.sensor_key)}>
+                              {sensor.name} · {sensor.value_type}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="label" htmlFor={`sensor-filter-operator-${index}`}>
+                        Comparison
+                        <select
+                          id={`sensor-filter-operator-${index}`}
+                          className="field"
+                          value={filter.operator}
+                          onChange={(event) => updateSensorFilter(index, { operator: event.target.value as SensorFilter['operator'] })}
+                        >
+                          {operatorOptions.map((operator) => (
+                            <option key={operator} value={operator}>
+                              {{ eq: 'Is', contains: 'Contains', gt: 'Greater than', gte: 'At least', lt: 'Less than', lte: 'At most', before: 'Before', after: 'After' }[operator]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="label" htmlFor={`sensor-filter-value-${index}`}>
+                        Value
+                        {definition?.value_type === 'boolean' ? (
+                          <select
+                            id={`sensor-filter-value-${index}`}
+                            className="field"
+                            value={filter.value}
+                            onChange={(event) => updateSensorFilter(index, { value: event.target.value })}
+                          >
+                            <option value="true">True</option>
+                            <option value="false">False</option>
+                          </select>
+                        ) : (
+                          <input
+                            id={`sensor-filter-value-${index}`}
+                            className="field"
+                            type="text"
+                            inputMode={definition?.value_type === 'integer' ? 'decimal' : undefined}
+                            value={filter.value}
+                            onChange={(event) => updateSensorFilter(index, { value: event.target.value })}
+                            maxLength={definition?.value_type === 'integer' ? 20 : 512}
+                            pattern={definition?.value_type === 'integer' ? '[+-]?[0-9]+' : undefined}
+                            placeholder={definition?.value_type === 'datetime' ? '2026-12-31T15:00:00Z' : 'Enter a value'}
+                            required
+                          />
+                        )}
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-secondary self-end"
+                        aria-label={`Remove ${definition?.name ?? filter.sensor_key} filter`}
+                        onClick={() => setSensorFilterDrafts((current) => current.filter((_item, filterIndex) => filterIndex !== index))}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )
+                })}
+                {sensorFilterDrafts.length === 0 && <p className="text-xs text-[var(--muted)]">No sensor filter. Create one or more Sensor Scripts to use collected attributes here.</p>}
+                {hasInvalidSensorFilters && <p className="text-xs text-[var(--copper)]" role="status">Complete each sensor value with the correct type before saving.</p>}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={!sensorCatalogQuery.data?.length || sensorFilterDrafts.length >= 10 || sensorFilterDrafts.length >= sensorCatalogQuery.data.length}
+                  onClick={addSensorFilter}
+                >
+                  Add sensor filter
+                </button>
+              </fieldset>
+
               <details className="rounded-lg border border-[var(--line)]">
                 <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">Include or exclude specific devices</summary>
                 <div className="grid gap-4 border-t border-[var(--line)] p-3 sm:grid-cols-2">
@@ -496,7 +672,7 @@ export function SmartGroupsPage() {
                 <button
                   type="submit"
                   className="btn-primary"
-                  disabled={saveMutation.isPending || !effectiveName.trim() || criteria.platforms.length === 0 || (isSuperAdmin && !selectedTenantId)}
+                  disabled={saveMutation.isPending || !effectiveName.trim() || criteria.platforms.length === 0 || hasInvalidSensorFilters || (isSuperAdmin && !selectedTenantId)}
                 >
                   {saveMutation.isPending ? 'Saving…' : editingGroupId ? 'Save changes' : 'Create group'}
                 </button>
@@ -524,6 +700,11 @@ export function SmartGroupsPage() {
             {previewQuery.data?.members_missing_os_version ? (
               <p className="border-b border-[var(--line)] bg-[var(--warning-surface)] px-5 py-3 text-xs leading-5 text-[var(--warning-ink)]">
                 {previewQuery.data.members_missing_os_version} device{previewQuery.data.members_missing_os_version === 1 ? ' has' : 's have'} no OS version yet. Update its agent and wait for a report before using an OS version rule.
+              </p>
+            ) : null}
+            {previewQuery.data?.members_missing_sensor_values ? (
+              <p className="border-b border-[var(--line)] bg-[var(--warning-surface)] px-5 py-3 text-xs leading-5 text-[var(--warning-ink)]">
+                {previewQuery.data.members_missing_sensor_values} otherwise-matching device{previewQuery.data.members_missing_sensor_values === 1 ? ' is' : 's are'} missing at least one fresh sensor value and will not match these rules.
               </p>
             ) : null}
             {previewQuery.error && <div className="p-5"><ErrorCard message={previewQuery.error.message} /></div>}
@@ -632,6 +813,11 @@ export function SmartGroupsPage() {
                           OS {group.criteria.os_version_operator === 'gte' ? '≥' : group.criteria.os_version_operator === 'lte' ? '≤' : '='} {group.criteria.os_version}
                         </span>
                       )}
+                      {(group.criteria.sensor_filters ?? []).map((filter) => (
+                        <span key={filter.sensor_key} className="rounded-full border border-[var(--line)] px-2.5 py-1 text-xs">
+                          {filter.sensor_key} {filter.operator} {String(filter.value)}
+                        </span>
+                      ))}
                     </div>
                     {!!group.matching_endpoints.length && (
                       <p className="mt-3 text-xs leading-5 text-slate-500">

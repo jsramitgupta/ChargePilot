@@ -38,11 +38,12 @@ The route map and session-aware layout are:
 | `/verify-email` | Explain and complete email verification |
 | `/accept-invitation` | Review an emailed invitation and set the account password |
 | `/` | Endpoint and switch fleet overview with live telemetry summary |
-| `/endpoints` | Review enrolled devices, edit display labels, ownership, recent battery/resource readings, mapped switch controls, and endpoint assignment |
+| `/endpoints` | Review enrolled devices, edit display labels, ownership, recent battery/resource readings, typed Sensor Script values and freshness, mapped switch controls, and endpoint assignment |
 | `/devices` | Review switches, channels, connector assignment, device state, and optional meter readings |
 | `/mappings` | Create, edit, and remove endpoint-to-switch battery rules |
-| `/smart-groups` | Create tenant-scoped dynamic endpoint groups from platform, device class, OS version, name, battery, charging, and explicit endpoint criteria; preview membership and script eligibility |
+| `/smart-groups` | Create tenant-scoped dynamic endpoint groups from platform, device class, OS version, name, battery, charging, explicit endpoint, and typed Sensor Script criteria; preview membership, missing sensor values, and script eligibility |
 | `/scripts` | Tenant admins and Super Admins schedule one-time or repeating PowerShell/Python tasks for one eligible Windows/macOS endpoint or Smart Group and review per-device run status/output |
+| `/sensor-scripts` | Tenant admins and Super Admins create one-time or repeating typed attribute collectors for one eligible endpoint or Smart Group and review per-device status/output |
 | `/events` | Review automation activity and outcomes |
 | `/connectors` | Follow deployment steps, enroll site connectors, review status, and rename connectors |
 | `/profile` | Manage account details, display time zone, and password |
@@ -55,6 +56,43 @@ The route map and session-aware layout are:
 All routes except sign-in, registration, and email verification require the
 authenticated session. Keep tenant authorization and automation decisions in
 the backend; presentation must not become an authorization or rule boundary.
+
+### Navigation groups and use-case placement
+
+The authenticated rail is grouped by the operator's job:
+
+| Group | User intent | Current routes |
+| --- | --- | --- |
+| Fleet | Check device health and operate the enrolled fleet | `/`, `/endpoints`, `/devices` |
+| Automation | Define targeting and battery behavior, deploy code or collectors, and inspect outcomes | `/mappings`, `/smart-groups`, `/scripts`, `/sensor-scripts`, `/events` |
+| Connectivity | Enroll and maintain the site-side path to local devices | `/connectors` |
+| Workspace | Enroll endpoints and manage tenant membership | `/agent`, `/users`, `/tenants` |
+| Account | Manage personal settings or get help | `/profile`, `/support` |
+
+Keep the group name and route context visible in the responsive authenticated
+shell. Hide management links according to the existing role-aware presentation,
+but never treat navigation visibility as authorization. Account, support, and
+sign-out actions remain anchored at the rail footer.
+
+When adding a future section, place it by the user's primary use case rather
+than by implementation layer:
+
+| Use case | Place it in | Example and boundary |
+| --- | --- | --- |
+| Observe current device state or take an immediate device action | Fleet | Inventory, telemetry details, or switch controls; retain endpoint ownership and tenant context |
+| Define when and where automation applies | Automation | Rules, dynamic audiences, scripts, and typed collectors; keep eligibility and execution policy server-authoritative |
+| Review what automation did | Automation | Activity and run history; link back to the target and the relevant definition |
+| Connect ChargePilot to a site or device network | Connectivity | Connector enrollment and connection health; do not expose LAN credentials in the browser |
+| Enroll devices or manage workspace access | Workspace | Agent setup, invitations, and tenant administration; retain role and tenant boundaries |
+| Change an individual operator's preferences or request help | Account | Profile and support; keep these available without mixing them into fleet operations |
+
+Give each capability one canonical route. Reuse a current section when the
+operator is continuing the same task; add a new section only when it has a
+distinct job, audience, lifecycle, or review surface. Each new route must have
+a plain-language title, fit a navigation group, preserve direct-link behavior,
+and define its permission, empty/loading/error states, mobile layout, and light/
+dark behavior before implementation.
+
 The Set up a device page creates a tenant-scoped, platform-independent,
 high-entropy enrollment token valid for 24 hours across multiple devices.
 Each admin can have at most five active tokens across workspaces. The page
@@ -188,7 +226,7 @@ instead of introducing page-specific color values.
 | `--paper` | `#eef3f0` | `#101c19` |
 | `--surface` | `#ffffff` | `#192824` |
 | `--surface-muted` | `#f5f8f6` | `#21312b` |
-| `--line` | `#d7e2dc` | `#32443d` |
+| `--line` | `#d5dfd8` | `#32443d` |
 | `--muted` | `#71827b` | `#a1b3aa` |
 
 Semantic status colors have matching light and dark tokens. Retain their
@@ -217,8 +255,9 @@ operational state colors for explicit status indicators.
 
 ## Layout and interaction decisions
 
-- Desktop authenticated pages use a fixed left rail and a fluid content
-  workspace. At mobile widths the rail becomes a dismissible overlay and
+- Desktop authenticated pages use a task-grouped fixed left rail and a fluid
+  content workspace. The top bar shows the current group and route. At mobile
+  widths the rail becomes a dismissible, internally scrollable overlay and
   content keeps a single-column reading order.
 - Auth screens share the product story panel and form card; on small screens
   the story becomes a compact lead-in above the form.
@@ -254,10 +293,17 @@ operational state colors for explicit status indicators.
   preselects that same route. The Smart Life key-retrieval dialog and discovery
   results use the shared theme surfaces and status tokens in both themes.
   Smart Groups combine selected platforms, device classes, OS-version
-  comparisons, display-name, battery and charging filters with optional
-  explicit inclusions/exclusions. Preview the server-evaluated roster,
-  online state, missing OS-version reports, and script eligibility before
-  saving; do not present the retired sensor catalog or sensor-run controls.
+  comparisons, display-name, battery, charging, and typed Sensor Script
+  comparisons with optional explicit inclusions/exclusions. Preview the
+  server-evaluated roster, online state, missing OS-version reports, members
+  missing fresh sensor values, and script eligibility before saving. The
+  separate tenant-admin Sensor Scripts page supports explicitly acknowledged
+  PowerShell/Python collectors for one enrolled Windows/macOS endpoint or
+  Smart Group. Require a single typed result, explain that scripts are
+  unsandboxed, and show run status/output and schedule controls. Endpoint
+  details display the latest value, run status, and freshness. Keep managers'
+  ability to use existing sensor definitions in group criteria separate from
+  permission to create or manage Sensor Scripts.
   The separate tenant-admin Scripts page supports explicitly acknowledged
   PowerShell/Python tasks for one enrolled Windows/macOS endpoint or Smart
   Group; clearly warn that scripts are unsandboxed and run with the agent's
@@ -282,8 +328,13 @@ operational state colors for explicit status indicators.
   live. Cumulative energy starts at its first observation in each month; do
   not present a partial counter delta as a full month total.
 - Use surface, muted-surface, and line tokens for hierarchy. Reserve the
-  mineral-green hero and navigation surfaces for strong anchors; do not turn
-  every content group into an identical raised card.
+  mineral-green navigation surface and copper active-state marker for strong
+  anchors; keep data-heavy workspaces quiet and do not turn every content group
+  into an identical raised card.
+- Shared panels use a light border and restrained shadow; navigation groups
+  separate operational tasks without adding decorative badges or color coding.
+  Keep primary and secondary controls at least 42px tall and use readable
+  13–14px action and form text.
 - Keep selected, hover, focus, disabled, success, warning, and error states
   visible in both themes. Keyboard focus must remain obvious, and controls must
   retain accessible names and state.

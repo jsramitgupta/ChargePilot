@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App'
@@ -18,13 +18,16 @@ vi.mock('../features/devices/DevicesPage', () => ({
   DevicesPage: () => <h1>Switches page</h1>,
 }))
 vi.mock('../features/mappings/MappingsPage', () => ({
-  MappingsPage: () => <h1>Automation maps page</h1>,
+  MappingsPage: () => <h1>Battery rules page</h1>,
 }))
 vi.mock('../features/smart-groups/SmartGroupsPage', () => ({
   SmartGroupsPage: () => <h1>Smart Groups page</h1>,
 }))
 vi.mock('../features/scripts/ScriptTasksPage', () => ({
   ScriptTasksPage: () => <h1>Scripts page</h1>,
+}))
+vi.mock('../features/sensor-scripts/SensorScriptsPage', () => ({
+  SensorScriptsPage: () => <h1>Sensor Scripts page</h1>,
 }))
 vi.mock('../features/endpoints/EndpointsPage', () => ({
   EndpointsPage: () => <h1>Endpoints page</h1>,
@@ -117,9 +120,10 @@ describe('application routes and shell', () => {
     ['/', 'Overview page', 'Overview'],
     ['/endpoints', 'Endpoints page', 'Endpoints'],
     ['/devices', 'Switches page', 'Switches'],
-    ['/mappings', 'Automation maps page', 'Automation maps'],
+    ['/mappings', 'Battery rules page', 'Battery rules'],
     ['/smart-groups', 'Smart Groups page', 'Smart Groups'],
     ['/scripts', 'Scripts page', 'Scripts'],
+    ['/sensor-scripts', 'Sensor Scripts page', 'Sensor Scripts'],
     ['/connectors', 'Site connectors page', 'Site connectors'],
     ['/events', 'Activity page', 'Activity'],
     ['/profile', 'Profile page', 'Account settings'],
@@ -143,6 +147,17 @@ describe('application routes and shell', () => {
     expect(window.location.pathname).toBe('/profile')
   })
 
+  it('groups navigation by operator use case and shows the current route context', async () => {
+    renderAtPath('/mappings')
+
+    const navigation = await screen.findByRole('navigation', { name: 'Main navigation' })
+    for (const group of ['Fleet', 'Automation', 'Connectivity', 'Workspace']) {
+      expect(within(navigation).getByRole('heading', { level: 2, name: group })).toBeInTheDocument()
+    }
+    expect(screen.getByRole('link', { name: 'Battery rules' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByLabelText('Current section: Automation, Battery rules')).toBeInTheDocument()
+  })
+
   it('shows management links according to the signed-in role', async () => {
     const firstRender = renderAtPath('/')
     expect(await screen.findByRole('link', { name: 'Tenants' })).toBeInTheDocument()
@@ -153,6 +168,7 @@ describe('application routes and shell', () => {
     renderAtPath('/devices')
     expect(await screen.findByRole('link', { name: 'People & invites' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Tenants' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sensor Scripts' })).not.toBeInTheDocument()
   })
 
   it('toggles theme from the authenticated shell and persists the preference', async () => {

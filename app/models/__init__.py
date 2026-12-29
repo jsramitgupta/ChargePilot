@@ -10,6 +10,7 @@ from app.models.system_setting import SystemSetting
 from app.models.connector import SiteConnector, DeviceCommand
 from app.models.endpoint_shutdown_command import EndpointShutdownCommand
 from app.models.smart_group import SensorAssignment, SensorExecution, SmartGroup
+from app.models.sensor_script import EndpointSensorValue
 
 __all__ = [
     "User",
@@ -28,4 +29,5 @@ __all__ = [
     "SmartGroup",
     "SensorAssignment",
     "SensorExecution",
+    "EndpointSensorValue",
 ]
