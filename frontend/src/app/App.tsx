@@ -1,6 +1,6 @@
-import { QueryClientProvider, useMutation } from '@tanstack/react-query'
+import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
 
-import { Activity, BatteryCharging, Bell, Building2, Cable, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, PlugZap, Plus, ShieldCheck, TerminalSquare, Users } from 'lucide-react'
+import { Activity, BatteryCharging, Bell, Building2, Cable, ChevronDown, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, Palette, PlugZap, Plus, ShieldCheck, TerminalSquare, Users } from 'lucide-react'
 
 import { useEffect, useState } from 'react'
 
@@ -36,13 +36,15 @@ import { TenantsPage } from '../features/account/TenantManagementPage'
 
 import { AgentSetupPage } from '../features/account/AgentSetupPage'
 
+import { BrandingPage } from '../features/account/BrandingPage'
+
 import { SupportPage } from '../features/support/SupportPage'
 
 import { useSession } from '../shared/hooks'
 
 import { LoadingScreen } from '../shared/components'
 
-import { type User } from '../shared/types'
+import { type TenantBranding, type User } from '../shared/types'
 
 import { apiFetch } from '../shared/api'
 
@@ -63,6 +65,7 @@ const routeContext: Record<string, { group: string; label: string }> = {
   '/agent': { group: 'Workspace', label: 'Set up a device' },
   '/users': { group: 'Workspace', label: 'People & invites' },
   '/tenants': { group: 'Workspace', label: 'Tenants' },
+  '/branding': { group: 'Workspace', label: 'Branding' },
   '/profile': { group: 'Account', label: 'Account settings' },
   '/support': { group: 'Account', label: 'Contact support' },
 }
@@ -90,6 +93,7 @@ export function App() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/users" element={<UsersPage />} />
             <Route path="/tenants" element={<TenantsPage />} />
+            <Route path="/branding" element={<BrandingPage />} />
             <Route path="/agent" element={<AgentSetupPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -119,6 +123,12 @@ function AppShell({ user }: { user: User }) {
   const [isDark, setIsDark] = useAppTheme()
   const location = useLocation()
   const navigate = useNavigate()
+  const brandingQuery = useQuery({
+    queryKey: ['tenant-branding', user.tenant_id],
+    queryFn: () => apiFetch<TenantBranding>('/api/v1/tenant/branding'),
+    enabled: Boolean(user.tenant_id),
+    staleTime: 5 * 60 * 1000,
+  })
   const pageContext = routeContext[location.pathname] ?? { group: 'Workspace', label: 'ChargePilot' }
   const logoutMutation = useMutation({
     mutationFn: () => apiFetch<{ status: string }>('/api/v1/auth/logout', { method: 'POST' }),
@@ -135,8 +145,23 @@ function AppShell({ user }: { user: User }) {
     }
   }, [user.timezone])
 
+  useEffect(() => {
+    const root = document.documentElement
+    const primaryColor = brandingQuery.data?.light_mode_primary_color
+    const textColor = brandingQuery.data?.light_mode_text_color
+    if (primaryColor) root.style.setProperty('--light-brand-primary', primaryColor)
+    else root.style.removeProperty('--light-brand-primary')
+    if (textColor) root.style.setProperty('--ink', textColor)
+    else root.style.removeProperty('--ink')
+    return () => {
+      root.style.removeProperty('--light-brand-primary')
+      root.style.removeProperty('--ink')
+    }
+  }, [brandingQuery.data])
+
   const isWorkspaceManager = user.role === 'super_admin' || user.role === 'tenant_admin' || user.role === 'manager'
   const canManageScripts = user.role === 'super_admin' || user.role === 'tenant_admin'
+  const canManageBranding = user.role === 'super_admin' || user.role === 'tenant_admin'
   const navGroups = [
     {
       label: 'Fleet',
@@ -170,6 +195,7 @@ function AppShell({ user }: { user: User }) {
         { to: '/agent', label: 'Set up a device', icon: Plus },
         ...(isWorkspaceManager ? [{ to: '/users', label: 'People & invites', icon: Users }] : []),
         ...(user.role === 'super_admin' ? [{ to: '/tenants', label: 'Tenants', icon: Building2 }] : []),
+        ...(canManageBranding ? [{ to: '/branding', label: 'Branding', icon: Palette }] : []),
       ],
     },
   ]
@@ -185,8 +211,11 @@ function AppShell({ user }: { user: User }) {
         <div className="rail-tenant"><span className="rail-tenant-dot" /><span><small>Workspace</small><strong>{user.tenant_name ?? 'System'}</strong></span></div>
         <nav id="mainNav" className="rail-nav" aria-label="Main navigation">
           {navGroups.map((group) => (
-            <div key={group.label} className="rail-nav-group">
-              <h2 className="rail-caption">{group.label}</h2>
+            <details key={group.label} className="rail-nav-group" open>
+              <summary className="rail-section-summary">
+                <h2 className="rail-caption">{group.label}</h2>
+                <ChevronDown size={15} aria-hidden="true" />
+              </summary>
               <div className="rail-links">
                 {group.items.map(({ to, label, icon: Icon }) => (
                   <NavLink key={to} to={to} end={to === '/'} onClick={() => setMobileOpen(false)} className="rail-link">
@@ -194,7 +223,7 @@ function AppShell({ user }: { user: User }) {
                   </NavLink>
                 ))}
               </div>
-            </div>
+            </details>
           ))}
         </nav>
         <div className="rail-footer">
@@ -220,6 +249,7 @@ function AppShell({ user }: { user: User }) {
           </div>
         </header>
         {logoutMutation.error && <p className="workspace-error" role="alert">{logoutMutation.error.message}</p>}
+        {brandingQuery.error && <p className="workspace-error" role="alert">Workspace branding could not be loaded: {brandingQuery.error.message}</p>}
         <main className="page-shell"><Outlet /></main>
       </div>
     </div>

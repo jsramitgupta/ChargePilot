@@ -108,6 +108,7 @@ The HTTP API modules are in `app/api/`:
 - `health.py` — liveness and database readiness
 - `auth.py` — JSON login/registration, profile, session, and authenticated password API
 - `admin.py` — tenant/user administration, emailed account invitations, and legacy tenant invites
+- `tenant_branding.py` — tenant-scoped light-mode branding reads and administrator updates
 - `telemetry.py` — telemetry intake and authenticated SSE stream; asynchronous
   rule evaluation is in `app/services/automation_processor.py`
 - `endpoint_enrollment.py` — tenant-scoped enrollment codes, per-install

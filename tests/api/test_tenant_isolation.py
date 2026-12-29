@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.database import SessionLocal, _backfill_tenant_ownership
@@ -423,6 +424,134 @@ def test_reporting_schedule_and_endpoint_details_are_tenant_scoped():
     with SessionLocal() as db:
         assert db.get(Tenant, tenant_a_id).telemetry_interval_minutes == 30
         assert db.get(Tenant, tenant_b_id).telemetry_interval_minutes == 5
+
+
+def test_light_mode_branding_is_tenant_scoped_and_admin_managed():
+    with SessionLocal() as db:
+        tenant_a, admin_a = _create_tenant_account(db, "branding-a")
+        tenant_b, admin_b = _create_tenant_account(db, "branding-b")
+        manager = User(
+            username=f"branding-manager-{uuid4().hex[:10]}",
+            password_hash=hash_password("tenant-password"),
+            tenant_id=tenant_a.id,
+            role="manager",
+            is_admin=False,
+        )
+        db.add(manager)
+        db.commit()
+        tenant_a_id = tenant_a.id
+        tenant_b_id = tenant_b.id
+        admin_a_username = admin_a.username
+        admin_b_username = admin_b.username
+        manager_username = manager.username
+
+    owner = _login(admin_a_username)
+    initial = owner.get("/api/v1/tenant/branding")
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["light_mode_primary_color"] is None
+    assert initial.json()["light_mode_text_color"] is None
+    assert initial.headers["cache-control"] == "private, no-store"
+
+    saved = owner.put(
+        "/api/v1/tenant/branding",
+        json={
+            "light_mode_primary_color": "#1A4A40",
+            "light_mode_text_color": "#193833",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["light_mode_primary_color"] == "#1a4a40"
+    assert saved.json()["light_mode_text_color"] == "#193833"
+
+    manager_client = _login(manager_username)
+    assert manager_client.get("/api/v1/tenant/branding").json() == saved.json()
+    assert manager_client.put(
+        "/api/v1/tenant/branding",
+        json={"light_mode_text_color": "#173f39"},
+    ).status_code == 403
+
+    other_tenant = _login(admin_b_username)
+    assert other_tenant.get("/api/v1/tenant/branding").json()["light_mode_primary_color"] is None
+    assert owner.get(
+        "/api/v1/tenant/branding",
+        params={"tenant_id": tenant_b_id},
+    ).status_code == 403
+    assert owner.put(
+        "/api/v1/tenant/branding",
+        json={"tenant_id": tenant_b_id, "light_mode_text_color": "#173f39"},
+    ).status_code == 403
+    assert other_tenant.get(
+        "/api/v1/tenant/branding",
+        params={"tenant_id": tenant_a_id},
+    ).status_code == 403
+
+    reset = owner.put(
+        "/api/v1/tenant/branding",
+        json={
+            "light_mode_primary_color": None,
+            "light_mode_text_color": None,
+        },
+    )
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["light_mode_primary_color"] is None
+    assert reset.json()["light_mode_text_color"] is None
+
+
+@pytest.mark.parametrize(
+    "color",
+    ["#fff", "red", "#ffffff", "#f0f0f0"],
+)
+def test_light_mode_branding_rejects_invalid_or_low_contrast_colors(color: str):
+    with SessionLocal() as db:
+        _, user = _create_tenant_account(db, "branding-invalid")
+        db.commit()
+        username = user.username
+    client = _login(username)
+    response = client.put(
+        "/api/v1/tenant/branding",
+        json={"light_mode_primary_color": color},
+    )
+    assert response.status_code == 422
+
+
+def test_light_mode_text_color_meets_contrast_on_the_page_background():
+    with SessionLocal() as db:
+        _, user = _create_tenant_account(db, "branding-text-contrast")
+        db.commit()
+        username = user.username
+    client = _login(username)
+
+    response = client.put(
+        "/api/v1/tenant/branding",
+        json={"light_mode_text_color": "#737373"},
+    )
+    assert response.status_code == 422
+
+
+def test_super_admin_must_select_tenant_for_branding():
+    admin = _login("admin", "change-me")
+    created = admin.post(
+        "/api/v1/admin/tenants",
+        json={"name": f"Branding tenant {uuid4().hex[:8]}"},
+    )
+    assert created.status_code == 201, created.text
+    tenant_id = created.json()["id"]
+
+    assert admin.get("/api/v1/tenant/branding").status_code == 422
+    selected = admin.get(
+        "/api/v1/tenant/branding",
+        params={"tenant_id": tenant_id},
+    )
+    assert selected.status_code == 200, selected.text
+    updated = admin.put(
+        "/api/v1/tenant/branding",
+        json={
+            "tenant_id": tenant_id,
+            "light_mode_primary_color": "#173f39",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["light_mode_primary_color"] == "#173f39"
 
 
 def test_reporting_schedule_rejects_out_of_range_values():

@@ -77,6 +77,8 @@ def test_light_and_dark_themes_share_chargepilot_design_tokens():
         assert token in light
         assert token in dark
 
+    assert "--light-brand-primary" in light
+    assert "--light-brand-primary" in dark
     assert "#173f39" in light
     assert "#c98338" in light
     assert "body.theme-dark" in dark
@@ -343,17 +345,20 @@ def test_shared_controls_and_surfaces_use_theme_tokens():
 
     panel = css_rule(light, ".panel")
     primary = css_rule(light, ".btn-primary")
+    primary_hero = css_rule(light, ".primary-btn")
     secondary = css_rule(light, ".btn-secondary")
     assert "border-color: var(--line);" in panel
     assert "background: var(--surface);" in panel
     assert "color: var(--ink);" in panel
     assert "min-height: 42px;" in primary
-    assert "background: var(--forest);" in primary
+    assert "background: var(--light-brand-primary);" in primary
+    assert "background: var(--light-brand-primary);" in primary_hero
     assert "border-color: var(--line);" in secondary
     assert "color: var(--ink);" in secondary
     assert "body.theme-dark .page-shell input" in dark
     assert "body.theme-dark .page-shell select" in dark
     assert "body.theme-dark .page-shell .text-slate-900" in dark
+    assert "--light-brand-primary: #173f39;" in css_rule(dark, "body.theme-dark")
 
     hero = css_rule(light, ".hero-panel")
     actions = css_rule(light, ".hero-actions")
@@ -361,6 +366,20 @@ def test_shared_controls_and_surfaces_use_theme_tokens():
     assert "display: flex;" in actions
     assert "gap: 10px;" in actions
     assert "flex-wrap: wrap;" in actions
+
+
+def test_tenant_branding_and_navigation_sections_preserve_theme_boundaries():
+    app = APP_COMPONENT.read_text(encoding="utf-8")
+    light = LIGHT_THEME.read_text(encoding="utf-8")
+    branding = component_source("BrandingPage")
+
+    assert "'/branding': { group: 'Workspace', label: 'Branding' }" in app
+    assert "root.style.setProperty('--light-brand-primary', primaryColor)" in app
+    assert "root.style.setProperty('--ink', textColor)" in app
+    assert '<details key={group.label} className="rail-nav-group" open>' in app
+    assert "4.5" in branding
+    assert "Use ChargePilot defaults" in branding
+    assert "body:not(.theme-dark) .page-shell .text-slate-900" in light
 
 
 def test_auth_controls_and_semantic_statuses_follow_both_themes():

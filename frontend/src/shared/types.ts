@@ -183,6 +183,13 @@ export type SmartGroupPreview = Pick<
 
 export type SmartGroupTenant = { id: string; name: string }
 
+export type TenantBranding = {
+  tenant_id: string
+  tenant_name: string
+  light_mode_primary_color: string | null
+  light_mode_text_color: string | null
+}
+
 export type RemoteScriptRunStatus =
   | 'queued'
   | 'claimed'

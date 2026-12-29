@@ -18,6 +18,7 @@ The root app is served by `app.main` and the main routes are registered as:
 - `/api/v1/connectors`
 - `/api/v1/mappings`
 - `/api/v1/events`
+- `/api/v1/tenant/branding`
 - `/api/v1/smart-groups`
 - `/api/v1/endpoint-sensors` (legacy fixed-sensor agent compatibility)
 - `/api/v1/script-tasks`
@@ -601,6 +602,26 @@ Android persists the value but WorkManager clamps repeating work to its
 foreground/Shortcuts triggers; it cannot guarantee a repeating background
 schedule. The API scales endpoint online and automation freshness windows to
 at least twice the configured interval, bounded by configured server limits.
+
+### 3.10 Tenant workspace branding
+
+`GET /api/v1/tenant/branding` returns the signed-in tenant's
+`tenant_id`, `tenant_name`, `light_mode_primary_color`, and
+`light_mode_text_color`. Tenant users can read their own branding.
+Super Admins must select a target with the `tenant_id` query parameter.
+
+`PUT /api/v1/tenant/branding` accepts either or both color fields as six-digit
+hex values. Tenant admins can update their own workspace; Super Admins must
+include `tenant_id` in the request body. Cross-tenant access is forbidden. The
+primary action color must provide at least 4.5:1 contrast with its white label;
+the text color must meet 4.5:1 on white and the light page background. Invalid
+colors and low-contrast values return `422`. Sending `null` restores that color
+to the ChargePilot default. The response is marked `private, no-store`.
+
+Null values use the existing ChargePilot light-mode palette. The primary color
+controls primary actions and the text color controls primary foreground text.
+These settings apply only in light mode; dark-mode and semantic status colors
+are unchanged.
 
 ## 4. Dynamic Smart Groups
 

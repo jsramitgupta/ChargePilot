@@ -968,6 +968,28 @@ references and preserve a backup before rollback; the migration does not
 replace startup `create_all()` as an upgrade path for existing PostgreSQL
 schemas.
 
+If the updated API starts before this migration, `create_all()` may create
+`endpoint_sensor_values` but will not add Sensor Script columns to an existing
+`remote_script_tasks` table. The forward migration is safe to run after that
+bootstrap-created table; it adds the missing columns and constraints before
+Sensor Scripts are used.
+
+Tenant workspace branding adds nullable light-mode primary and text color
+columns to `tenants`. For an existing PostgreSQL installation:
+
+1. Take and verify a database backup; test the migration and rollback against a
+   restored copy.
+2. Apply `deploy/migrations/20261231_tenant_branding.sql` through the private
+   database service before deploying the updated API and frontend.
+3. Verify tenant-scoped reads and administrator-only writes through the
+   branding API, and confirm custom colors are limited to light mode.
+
+Null color values retain the ChargePilot defaults. The rollback migration
+`deploy/migrations/20261231_tenant_branding_rollback.sql` removes configured
+colors and both columns; roll back the application first and confirm that
+losing saved branding is acceptable. Startup `create_all()` does not upgrade
+an existing `tenants` table.
+
 Legacy Windows endpoints are identified by the
 `Win32_ComputerSystemProduct.UUID`; hostname remains mutable display and
 diagnostic data. The endpoint `hardware_uuid` column is nullable for existing

@@ -1,28 +1,50 @@
 BEGIN;
 
 ALTER TABLE remote_script_tasks
-    ADD COLUMN task_type VARCHAR(16) NOT NULL DEFAULT 'script',
-    ADD COLUMN sensor_key VARCHAR(64),
-    ADD COLUMN sensor_description VARCHAR(255),
-    ADD COLUMN sensor_value_type VARCHAR(16),
-    ADD CONSTRAINT ck_remote_script_task_type
-        CHECK (task_type IN ('script', 'sensor')),
-    ADD CONSTRAINT ck_remote_script_task_sensor_metadata
-        CHECK (
-            (task_type = 'script'
-                AND sensor_key IS NULL
-                AND sensor_value_type IS NULL)
-            OR
-            (task_type = 'sensor'
-                AND sensor_key IS NOT NULL
-                AND sensor_value_type IN ('string', 'integer', 'boolean', 'datetime'))
-        );
+    ADD COLUMN IF NOT EXISTS task_type VARCHAR(16) NOT NULL DEFAULT 'script',
+    ADD COLUMN IF NOT EXISTS sensor_key VARCHAR(64),
+    ADD COLUMN IF NOT EXISTS sensor_description VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS sensor_value_type VARCHAR(16);
 
-CREATE UNIQUE INDEX uq_remote_script_tasks_tenant_sensor_key
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'public.remote_script_tasks'::regclass
+          AND conname = 'ck_remote_script_task_type'
+    ) THEN
+        ALTER TABLE remote_script_tasks
+            ADD CONSTRAINT ck_remote_script_task_type
+            CHECK (task_type IN ('script', 'sensor'));
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'public.remote_script_tasks'::regclass
+          AND conname = 'ck_remote_script_task_sensor_metadata'
+    ) THEN
+        ALTER TABLE remote_script_tasks
+            ADD CONSTRAINT ck_remote_script_task_sensor_metadata
+            CHECK (
+                (task_type = 'script'
+                    AND sensor_key IS NULL
+                    AND sensor_value_type IS NULL)
+                OR
+                (task_type = 'sensor'
+                    AND sensor_key IS NOT NULL
+                    AND sensor_value_type IN ('string', 'integer', 'boolean', 'datetime'))
+            );
+    END IF;
+END
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_remote_script_tasks_tenant_sensor_key
     ON remote_script_tasks (tenant_id, sensor_key)
     WHERE task_type = 'sensor';
 
-CREATE TABLE endpoint_sensor_values (
+-- create_all() may have created this table without upgrading remote_script_tasks.
+CREATE TABLE IF NOT EXISTS endpoint_sensor_values (
     id VARCHAR(36) PRIMARY KEY,
     tenant_id VARCHAR(36) NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     task_id VARCHAR(36) NOT NULL REFERENCES remote_script_tasks(id) ON DELETE CASCADE,
@@ -51,7 +73,10 @@ CREATE TABLE endpoint_sensor_values (
         UNIQUE (tenant_id, sensor_key, endpoint_id)
 );
 
-CREATE INDEX ix_endpoint_sensor_values_tenant_key_success
+ALTER TABLE endpoint_sensor_values
+    ALTER COLUMN updated_at SET DEFAULT NOW();
+
+CREATE INDEX IF NOT EXISTS ix_endpoint_sensor_values_tenant_key_success
     ON endpoint_sensor_values (tenant_id, sensor_key, last_success_at);
 
 COMMIT;

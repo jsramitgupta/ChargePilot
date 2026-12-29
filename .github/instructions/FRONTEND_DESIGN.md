@@ -49,6 +49,7 @@ The route map and session-aware layout are:
 | `/profile` | Manage account details, display time zone, and password |
 | `/users` | Invite people by email and manage roles and accounts |
 | `/tenants` | Manage tenants as a Super Admin |
+| `/branding` | Let tenant admins and Super Admins configure workspace light-mode primary and text colors |
 | `/agent` | Create device enrollment tokens and install available telemetry agents |
 | `/account` | Redirect to the shared account settings page |
 | `/support` | Send a support request |
@@ -66,13 +67,15 @@ The authenticated rail is grouped by the operator's job:
 | Fleet | Check device health and operate the enrolled fleet | `/`, `/endpoints`, `/devices` |
 | Automation | Define targeting and battery behavior, deploy code or collectors, and inspect outcomes | `/mappings`, `/smart-groups`, `/scripts`, `/sensor-scripts`, `/events` |
 | Connectivity | Enroll and maintain the site-side path to local devices | `/connectors` |
-| Workspace | Enroll endpoints and manage tenant membership | `/agent`, `/users`, `/tenants` |
+| Workspace | Enroll endpoints, manage tenant membership, and configure workspace appearance | `/agent`, `/users`, `/tenants`, `/branding` |
 | Account | Manage personal settings or get help | `/profile`, `/support` |
 
 Keep the group name and route context visible in the responsive authenticated
 shell. Hide management links according to the existing role-aware presentation,
 but never treat navigation visibility as authorization. Account, support, and
-sign-out actions remain anchored at the rail footer.
+sign-out actions remain anchored at the rail footer. Navigation groups use
+keyboard-operable native disclosures, initially expanded, so operators can
+reduce rail clutter without losing route context.
 
 When adding a future section, place it by the user's primary use case rather
 than by implementation layer:
@@ -217,6 +220,17 @@ informational states semantically distinct.
 `body.theme-dark`. Use these CSS variables for shared surfaces and controls
 instead of introducing page-specific color values.
 
+Tenant admins and Super Admins can set the workspace's light-mode primary
+action and foreground text colors on `/branding`. The primary color is used
+for primary actions and the foreground color for primary text. Primary actions
+must meet 4.5:1 contrast with white labels; foreground text must meet 4.5:1 on
+white and the light page background. The tenant values are loaded into the shared
+`--light-brand-primary` and `--ink` tokens. Null values retain ChargePilot's
+defaults, while `body.theme-dark` resets the light brand token and keeps its
+own foreground token. Do not apply tenant colors to semantic status tokens or
+the dark theme. The branding page's color editor and preview are independently
+collapsible.
+
 | Token | Light | Dark |
 | --- | --- | --- |
 | `--ink` | `#193833` | `#e3eee8` |
@@ -348,6 +362,11 @@ The theme preference is stored locally as `chargepilot-theme` (`light` or
 preference is authoritative. `useAppTheme()` toggles `body.theme-dark`, and the
 shared token definitions keep surfaces, text, controls, and semantic status
 colors paired across themes.
+
+Workspace branding is tenant-scoped and only affects light mode. Tenant
+branding is read through the authenticated API for every tenant member, while
+only tenant admins and Super Admins can edit it. Keep contrast validation in
+both the browser and API; preserve dark-mode and semantic status colors.
 
 `index.css` contains the light tokens, shared components, and responsive
 layout. `theme.css` contains dark token overrides and narrowly scoped

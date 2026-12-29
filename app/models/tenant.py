@@ -17,6 +17,8 @@ class Tenant(Base):
     telemetry_interval_minutes: Mapped[int] = mapped_column(
         Integer, nullable=False, default=5, server_default="5"
     )
+    light_mode_primary_color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    light_mode_text_color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     created_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))

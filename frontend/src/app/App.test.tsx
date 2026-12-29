@@ -47,6 +47,9 @@ vi.mock('../features/account/UserManagementPage', () => ({
 vi.mock('../features/account/TenantManagementPage', () => ({
   TenantsPage: () => <h1>Tenants page</h1>,
 }))
+vi.mock('../features/account/BrandingPage', () => ({
+  BrandingPage: () => <h1>Branding page</h1>,
+}))
 vi.mock('../features/account/AgentSetupPage', () => ({
   AgentSetupPage: () => <h1>Device setup page</h1>,
 }))
@@ -129,6 +132,7 @@ describe('application routes and shell', () => {
     ['/profile', 'Profile page', 'Account settings'],
     ['/users', 'People & invites page', 'People & invites'],
     ['/tenants', 'Tenants page', 'Tenants'],
+    ['/branding', 'Branding page', 'Branding'],
     ['/agent', 'Device setup page', 'Set up a device'],
     ['/support', 'Support page', 'Contact support'],
   ])('renders %s through its registered route', async (path, heading, navigationLabel) => {
@@ -158,6 +162,21 @@ describe('application routes and shell', () => {
     expect(screen.getByLabelText('Current section: Automation, Battery rules')).toBeInTheDocument()
   })
 
+  it('lets operators collapse and reopen navigation groups', async () => {
+    renderAtPath('/mappings')
+
+    const navigation = await screen.findByRole('navigation', { name: 'Main navigation' })
+    const automationHeading = within(navigation).getByRole('heading', { level: 2, name: 'Automation' })
+    const automationSection = automationHeading.closest('details')
+    expect(automationSection).toHaveAttribute('open')
+    fireEvent.click(automationHeading.closest('summary')!)
+
+    await waitFor(() => expect(automationSection).not.toHaveAttribute('open'))
+    fireEvent.click(automationHeading.closest('summary')!)
+    await waitFor(() => expect(automationSection).toHaveAttribute('open'))
+    expect(within(navigation).getByRole('link', { name: 'Smart Groups' })).toBeInTheDocument()
+  })
+
   it('shows management links according to the signed-in role', async () => {
     const firstRender = renderAtPath('/')
     expect(await screen.findByRole('link', { name: 'Tenants' })).toBeInTheDocument()
@@ -168,6 +187,7 @@ describe('application routes and shell', () => {
     renderAtPath('/devices')
     expect(await screen.findByRole('link', { name: 'People & invites' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Tenants' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Branding' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sensor Scripts' })).not.toBeInTheDocument()
   })
 
@@ -180,5 +200,32 @@ describe('application routes and shell', () => {
     expect(screen.getByRole('button', { name: 'Use light theme' })).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => expect(window.localStorage.getItem('chargepilot-theme')).toBe('dark'))
     expect(document.body).toHaveClass('theme-dark')
+  })
+
+  it('applies tenant branding tokens and removes them when the shell unmounts', async () => {
+    const tenantAdmin = {
+      ...superAdmin,
+      role: 'tenant_admin',
+      tenant_id: 'tenant-branding',
+      tenant_name: 'Branding workspace',
+    }
+    vi.mocked(fetchSession).mockResolvedValue(tenantAdmin)
+    queryClient.setQueryData(['tenant-branding', tenantAdmin.tenant_id], {
+      tenant_id: tenantAdmin.tenant_id,
+      tenant_name: tenantAdmin.tenant_name,
+      light_mode_primary_color: '#1a4a40',
+      light_mode_text_color: '#193833',
+    })
+
+    const rendered = renderAtPath('/')
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue('--light-brand-primary')).toBe('#1a4a40')
+      expect(document.documentElement.style.getPropertyValue('--ink')).toBe('#193833')
+    })
+    expect(screen.getByRole('link', { name: 'Branding' })).toBeInTheDocument()
+
+    rendered.unmount()
+    expect(document.documentElement.style.getPropertyValue('--light-brand-primary')).toBe('')
+    expect(document.documentElement.style.getPropertyValue('--ink')).toBe('')
   })
 })

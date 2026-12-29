@@ -83,7 +83,7 @@ was not rechecked. Follow the private-visibility checklist in
 The frontend is a Vite-built React application in `frontend/`. It currently
 provides sign-in/registration, dashboard, switches, mappings, dynamic Smart
 Groups, remote Scripts, endpoints, events, connector administration, profile,
-user/tenant administration, agent setup, and super-admin account pages. Authenticated in-app navigation stays
+user/tenant administration, workspace branding, agent setup, and super-admin account pages. Authenticated in-app navigation stays
 within React Router, with the dev server serving the SPA for direct page loads.
 FastAPI serves JSON APIs and downloads; installable agent binaries are streamed
 from the latest `agents-v*` GitHub Release through public API endpoints. For a
@@ -99,8 +99,13 @@ Legacy page GETs redirect to the matching React route.
 React admin pages use authenticated, tenant-scoped API data and preserve
 server-side authorization and business rules. The responsive left rail groups
 routes by operator use case: Fleet, Automation, Connectivity, and Workspace;
-account and support controls stay in the rail footer. The current route context
-is shown in the top bar, with light/dark theme parity. Use
+account and support controls stay in the rail footer. Navigation groups and
+the Branding page's settings and preview sections are keyboard-operable
+collapsible disclosures. Tenant admins and Super Admins can set tenant-scoped
+light-mode primary-action and text colors. Button labels must meet 4.5:1 contrast
+against the primary color; text must meet 4.5:1 on white and the page background.
+These colors do not affect dark mode or semantic status colors. The current
+route context is shown in the top bar, with light/dark theme parity. Use
 `.github/instructions/FRONTEND_DESIGN.md` to place future sections by their
 primary user task rather than by implementation layer.
 The canonical route inventory, typography scale, color tokens, theme behavior,
