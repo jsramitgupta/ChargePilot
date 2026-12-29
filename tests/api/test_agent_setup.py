@@ -75,12 +75,28 @@ def test_latest_agent_release_assets_are_proxied_by_the_public_api(monkeypatch):
                         "url": "https://api.github.com/repos/jsramitgupta/ChargePilot/releases/assets/1",
                     },
                     {
-                        "name": "chargepilot-macos-agent-source.zip",
+                        "name": "ChargePilotAgent-0.1.6.apk",
                         "url": "https://api.github.com/repos/jsramitgupta/ChargePilot/releases/assets/2",
                     },
                     {
-                        "name": "unexpected.apk",
+                        "name": "ChargePilotAgent-0.1.6.ipa",
                         "url": "https://api.github.com/repos/jsramitgupta/ChargePilot/releases/assets/3",
+                    },
+                    {
+                        "name": "ChargePilotAgent.exe",
+                        "url": "https://api.github.com/repos/jsramitgupta/ChargePilot/releases/assets/4",
+                    },
+                    {
+                        "name": "app-release.apk",
+                        "url": "https://api.github.com/repos/jsramitgupta/ChargePilot/releases/assets/5",
+                    },
+                    {
+                        "name": "chargepilot-macos-agent-source.zip",
+                        "url": "https://api.github.com/repos/jsramitgupta/ChargePilot/releases/assets/6",
+                    },
+                    {
+                        "name": "unexpected.apk",
+                        "url": "https://api.github.com/repos/jsramitgupta/ChargePilot/releases/assets/7",
                     },
                 ],
             }
@@ -113,13 +129,36 @@ def test_latest_agent_release_assets_are_proxied_by_the_public_api(monkeypatch):
     assert response.headers["cache-control"] == "public, max-age=300"
     assert response.json() == {
         "tag": "agents-v0.1.6",
-        "assets": [{
-            "name": "ChargePilotAgent-0.1.6.dmg",
-            "url": (
-                "https://app.example.test/agent/releases/latest/download/"
-                "ChargePilotAgent-0.1.6.dmg"
-            ),
-        }],
+        "assets": [
+            {
+                "name": "ChargePilotAgent-0.1.6.dmg",
+                "url": (
+                    "https://app.example.test/agent/releases/latest/download/"
+                    "ChargePilotAgent-0.1.6.dmg"
+                ),
+            },
+            {
+                "name": "ChargePilotAgent-0.1.6.apk",
+                "url": (
+                    "https://app.example.test/agent/releases/latest/download/"
+                    "ChargePilotAgent-0.1.6.apk"
+                ),
+            },
+            {
+                "name": "ChargePilotAgent-0.1.6.ipa",
+                "url": (
+                    "https://app.example.test/agent/releases/latest/download/"
+                    "ChargePilotAgent-0.1.6.ipa"
+                ),
+            },
+            {
+                "name": "ChargePilotAgent.exe",
+                "url": (
+                    "https://app.example.test/agent/releases/latest/download/"
+                    "ChargePilotAgent.exe"
+                ),
+            },
+        ],
     }
 
 

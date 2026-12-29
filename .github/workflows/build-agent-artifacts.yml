@@ -354,6 +354,7 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/chargepilot-ios.xcarchive"
           export_dir="$RUNNER_TEMP/chargepilot-ios-export"
+          exported_dir="$RUNNER_TEMP/chargepilot-ios-exported"
           xcodebuild \
             -project agent/ios/ChargePilotAgent.xcodeproj \
             -scheme ChargePilotAgent \
@@ -384,7 +385,9 @@ jobs:
             -exportPath "$export_dir" \
             -exportOptionsPlist "$RUNNER_TEMP/ios-export-options.plist"
           cp "$export_dir/ChargePilotAgent.ipa" "$RUNNER_TEMP/ChargePilotAgent-$AGENT_VERSION.ipa"
-          app="$export_dir/Payload/ChargePilotAgent.app"
+          mkdir -p "$exported_dir"
+          ditto -x -k "$RUNNER_TEMP/ChargePilotAgent-$AGENT_VERSION.ipa" "$exported_dir"
+          app="$exported_dir/Payload/ChargePilotAgent.app"
           test -d "$app"
           codesign --verify --deep --strict "$app"
           codesign -dvvv "$app" 2> "$RUNNER_TEMP/chargepilot-ios-signature.txt"
@@ -696,10 +699,17 @@ jobs:
           RELEASE_NOTES_PATH: ${{ runner.temp }}/release-notes.md
         run: |
           set -euo pipefail
+          mv "artifacts/app-release.apk" "artifacts/ChargePilotAgent-$AGENT_VERSION.apk"
           if [[ -f "artifacts/ChargePilotAgent-$AGENT_VERSION-unsigned.ipa" ]]; then
             mv "artifacts/ChargePilotAgent-$AGENT_VERSION-unsigned.ipa" "artifacts/ChargePilotAgent-$AGENT_VERSION.ipa"
           fi
-          test -f "artifacts/ChargePilotAgent-$AGENT_VERSION.ipa"
+          for asset in \
+            "ChargePilotAgent-$AGENT_VERSION.apk" \
+            "ChargePilotAgent-$AGENT_VERSION.dmg" \
+            "ChargePilotAgent-$AGENT_VERSION.ipa" \
+            "ChargePilotAgent.exe"; do
+            test -s "artifacts/$asset"
+          done
           python3 - <<'PY'
           import json
           import os
