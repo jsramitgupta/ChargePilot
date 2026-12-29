@@ -23,7 +23,8 @@
       "paper": "#edf2ef",
       "surface": "#ffffff",
       "ink": "#193833",
-      "line": "#d5dfd8"
+      "line": "#d5dfd8",
+      "lightPreviewMuted": "#52645b"
     },
     "typography": {
       "family": "Aptos, Segoe UI, system sans-serif",
@@ -53,6 +54,7 @@
       "Group authenticated navigation by the operator's primary use case: Fleet, Automation, Connectivity, and Workspace.",
       "Preserve tenant boundaries, backend authorization, and server-authoritative automation.",
       "Keep left-aligned navigation, responsive behavior, visible keyboard focus, and light/dark parity.",
+      "Keep the Branding preview legible on its white light-mode surface in either app theme by using the dedicated light-preview muted token.",
       "Use real API data and explicit loading, empty, and error states.",
       "Place future routes using the use-case guidance in .github/instructions/FRONTEND_DESIGN.md."
     ],
@@ -81,9 +83,13 @@
       "source": ".github/instructions/FRONTEND_DESIGN.md"
     },
     {
+      "fact": "branding.previewMuted",
+      "source": ".github/instructions/FRONTEND_DESIGN.md"
+    },
+    {
       "fact": "shared.tokens",
       "source": "frontend/src/index.css"
     }
   ],
-  "generatedAt": "2026-12-29T11:57:35.332Z"
+  "generatedAt": "2026-12-29T14:15:29Z"
 }

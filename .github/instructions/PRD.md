@@ -5,10 +5,17 @@
 ChargePilot is a local-first automation platform with telemetry clients for
 Windows, macOS, Android, and iOS devices. Windows and macOS agents are
 device-validated; Android and iOS builds are published for development, with
-physical-device validation and signed distribution still outstanding. The
+physical-device validation and signed store distribution still outstanding. The
 cloud-hosted control plane monitors battery state and routes switch commands
 through a site connector on the same LAN as Tuya devices. Device control
 remains local and does not require Tuya cloud control.
+
+This PRD preserves the core battery-automation product requirements; it is not
+the full inventory of current console features. Dynamic Smart Groups, remote
+Scripts, Sensor Scripts, workspace branding, and their shipped permissions and
+behavior are documented in [CURRENT_STATE.md](CURRENT_STATE.md),
+[API_SPEC.md](API_SPEC.md), and [ARCHITECTURE.md](ARCHITECTURE.md). Absence
+from this baseline PRD does not mean a feature is unimplemented.
 
 The current product state extends the original battery automation idea with a missing but important layer: discovering and registering local Tuya devices via LAN scan, and optionally linking devices through the SmartLife/Tuya QR login flow when the user needs a local key or wants to import a device that was previously paired via the mobile app.
 

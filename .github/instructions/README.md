@@ -6,13 +6,23 @@ for an existing API or runtime feature.
 
 ## Included reference documents
 
+- [Repository-wide Copilot instructions](../copilot-instructions.md) — shared
+  coding, product-safety, testing, and deployment guardrails.
+- [Generic agent instructions](../../AGENTS.md) — entrypoint for coding agents
+  that use the `AGENTS.md` convention.
+- [Claude and coding-agent context](../../CLAUDE.md) — concise product summary
+  and links to the current source-of-truth documents.
+- [Task workflows](../skills/) — frontend design, documentation maintenance,
+  and k3s validation procedures.
 - [CURRENT_STATE.md](CURRENT_STATE.md) — current implementation and persistent project guidance.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — architecture, runtime boundaries, and current module layout.
 - [FRONTEND_DESIGN.md](FRONTEND_DESIGN.md) — browser routes, visual decisions, typography, theme behavior, and UI change checklist.
 - [DOCS_SITE.md](DOCS_SITE.md) — separate Next.js/Strapi help site, content rules, release synchronization, and deployment prerequisites.
 - [CLOUD_CONNECTOR_ARCHITECTURE.md](CLOUD_CONNECTOR_ARCHITECTURE.md) — canonical cloud-to-site control architecture and rollout design.
-- [PRD.md](PRD.md) — product intent, user goals, functional requirements, and current scope.
-- [TLD.md](TLD.md) — technical design for service roles, event flows, data, and scale-test boundaries.
+- [PRD.md](PRD.md) — core product intent and requirements; later shipped scope is
+  indexed in `CURRENT_STATE.md` and specified in `API_SPEC.md`.
+- [TLD.md](TLD.md) — foundational technical design; current runtime details
+  and later capabilities are in `ARCHITECTURE.md` and `CURRENT_STATE.md`.
 - [API_SPEC.md](API_SPEC.md) — the current API surface and payload contracts.
 - [DEPLOYMENT.md](DEPLOYMENT.md) — environment, Docker, and runtime setup notes.
 - [DOCS_SITE.instructions.md](DOCS_SITE.instructions.md) — automatically
@@ -37,7 +47,7 @@ is configured, and is identified as unsigned otherwise. The Windows executable
 supports cross-publishing from macOS; Windows service runtime validation
 remains pending.
 Android has an emulator smoke test; iOS has a simulator smoke test. Physical-device
-validation and signed distribution remain pending. The current product
+validation and signed store distribution remain pending. The current product
 includes:
 
 - Battery telemetry from Windows, macOS, Android, and iOS endpoint agents
@@ -55,8 +65,14 @@ includes:
 - PostgreSQL transactional outbox and command delivery, Kafka telemetry events,
   and tenant-scoped connector enrollment
 - a SmartLife/Tuya QR login flow for linked-device recovery and local key matching
-- tenant-admin-authorized, scheduled PowerShell/Python tasks for enrolled
-  Windows/macOS agents, with captured run status and bounded output
+- tenant-scoped dynamic Smart Groups that match endpoint characteristics and
+  fresh typed Sensor Script values
+- administrator-authorized (tenant admins and Super Admins), scheduled
+  PowerShell/Python tasks for enrolled Windows/macOS agents, with captured run
+  status and bounded output; typed Sensor Scripts use the same authorized
+  runner for device attributes
+- tenant-scoped light-mode branding controls, with the editor usable in both
+  app themes
 - a wizard-based device onboarding flow using AJAX and local session state
 - SSE-driven UI updates and current-state refreshes
 
@@ -75,8 +91,12 @@ reference for the files being changed. Use [API_SPEC.md](API_SPEC.md) for the
 live HTTP contract and [CLOUD_CONNECTOR_ARCHITECTURE.md](CLOUD_CONNECTOR_ARCHITECTURE.md)
 for the authoritative cloud-to-LAN control boundary and the clearly labeled
 proposal for future multi-provider telemetry/control. Platform-agent documents
-are proposals and must not be treated as permission to change the current
-contract without a separately reviewed backend change.
+include both implemented status/contract references and platform-specific
+design proposals. Use `platform-agents/README.md` and
+`platform-agents/SERVER_SIDE_CONFIG.md` for shipped status; do not treat
+proposals in platform PRD, architecture, or TLD documents as permission to
+change the current server contract without a separately reviewed backend
+change.
 
 ## Current implementation facts captured from the repo
 
@@ -143,24 +163,12 @@ multi-node Kafka deployment and horizontally scalable PostgreSQL design
 validated by staging benchmarks. The connector architecture document is the
 authority for cloud-to-site connectivity.
 
-## Claude rebuild guidance
+## Clean-room rebuild guidance
 
-If this project has to be rebuilt from scratch, the safe order is:
-
-1. build the FastAPI app and core DB schema
-2. add telemetry ingestion and mapping logic
-3. add connector enrollment, device assignment, durable PostgreSQL commands,
-   and the transactional telemetry outbox
-4. run the outbox relay and Kafka automation consumer as independent services
-5. add a site connector for local Tuya discovery and control
-6. add battery rules and automation event logging
-7. add SmartLife QR onboarding and local-key matching flow
-8. add the React UI and SSE for operational visibility; follow FRONTEND_DESIGN.md for route, typography, and theme decisions
-9. Android and iOS reporters use the shipped platform-aware backend contract.
-   Android has a development APK and emulator smoke test; iOS has a device IPA
-   and simulator smoke test. Physical-device validation and signed distribution
-   remain follow-up work. Tagged releases can publish unsigned or per-platform
-   signed artifacts depending on configured secrets.
-
-This order preserves the local-first architecture and distinguishes source
-availability from validated, distributable mobile apps.
+No rebuild is implied. If a clean-room rebuild is explicitly requested, use the
+current source and references above to reconstruct the implemented contract,
+including tenant isolation, all four enrollment platforms, asynchronous
+automation, connector-routed Tuya control, SmartLife/LAN identity boundaries,
+dynamic Smart Groups, Scripts and Sensor Scripts, workspace branding, and the
+documented migration/deployment process. Do not treat old phased build plans
+as a feature roadmap or as evidence that shipped capabilities are missing.

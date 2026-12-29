@@ -4,6 +4,12 @@
 
 This document reflects the current implementation state of the repository. It covers the cloud app, site connector, runtime data flows, persistence model, SmartLife QR login bridge, local discovery workflow, and deployment constraints. The canonical cloud-to-site design is in [CLOUD_CONNECTOR_ARCHITECTURE.md](CLOUD_CONNECTOR_ARCHITECTURE.md).
 
+This is the foundational runtime design, not a complete listing of later
+console capabilities or every current database field. For dynamic Smart
+Groups, remote Scripts, Sensor Scripts, tenant branding, current permissions,
+and the live API contract, use [CURRENT_STATE.md](CURRENT_STATE.md),
+[ARCHITECTURE.md](ARCHITECTURE.md), and [API_SPEC.md](API_SPEC.md).
+
 ## 2. Technology stack
 
 The project currently uses:

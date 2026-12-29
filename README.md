@@ -26,6 +26,12 @@ The product contains:
   and Strapi and designed for `https://docs-chargepilot.endusercompute.in`
 - Windows PowerShell and macOS menu-bar agents, plus Android and iOS telemetry
   apps
+- tenant-scoped dynamic Smart Groups, including typed Sensor Script criteria
+- scheduled, administrator-authorized (tenant admins and Super Admins)
+  PowerShell/Python Scripts and Sensor Scripts for eligible Windows/macOS
+  endpoints or Smart Groups; execution is unsandboxed and runs with the agent
+  account's privileges
+- tenant-scoped light-mode workspace branding
 - an outbound-HTTPS site connector that scans and controls devices on private LANs
 
 ## Runtime stack
@@ -88,10 +94,11 @@ The product contains:
 
 ### Telemetry ingestion
 
-New Windows and macOS agents exchange a tenant-scoped, reusable 24-hour
-enrollment token for a per-install credential; the Windows service protects
-it with machine-scoped DPAPI and macOS stores it in Keychain. Existing Windows
-agents using tenant-wide tokens remain compatible during migration.
+New Windows, macOS, Android, and iOS installs exchange a tenant-scoped,
+reusable 24-hour enrollment token for a per-install credential. Windows
+protects it with machine-scoped DPAPI; macOS and iOS use Keychain, and Android
+uses Android Keystore. Existing Windows agents using tenant-wide tokens remain
+compatible during migration.
 
 Expected payload:
 
@@ -438,4 +445,12 @@ plane uses asynchronous services. The most important design constraints are:
 - production capacity remains unproven until the documented 10M-row and
   provisioned live-load tests have been run and reviewed
 
-The technical docs in [.github/instructions](.github/instructions) are meant to serve as the implementation reference for future rebuilds and deeper automated analysis.
+The technical docs in [.github/instructions](.github/instructions) are the
+shared reference for current behavior and future changes. Verify implementation
+details against source and the live API contract; do not treat rebuild plans as
+the feature roadmap.
+
+Coding agents should start with [AGENTS.md](AGENTS.md),
+[CLAUDE.md](CLAUDE.md), and [.github/copilot-instructions.md](.github/copilot-instructions.md),
+then use [.github/instructions/README.md](.github/instructions/README.md) to
+load only the current-state and feature references relevant to their task.
