@@ -75,6 +75,40 @@ The Super Admin manages tenants across the installation. This role is intended f
 People, endpoints, switches, and mappings are scoped to their tenant. If a switch or endpoint is missing, check that you are in the right workspace and ask its administrator to confirm the assignment.`,
   },
   {
+    title: "Customize workspace branding",
+    slug: "customize-workspace-branding",
+    summary:
+      "Set and preview the primary action and text colors used in your workspace's light mode.",
+    audience: "tenant_admin",
+    section: "Your account",
+    sortOrder: 25,
+    readingMinutes: 3,
+    body: `## Who can change branding
+
+    Tenant administrators can change the branding for their own workspace. Super
+    Admins can choose a workspace and manage its branding. Managers and standard
+    users cannot change these settings.
+
+## Set light-mode colors
+
+1. Open **Branding** in the **Workspace** section of the navigation.
+2. If you are a Super Admin, choose the **Workspace** you want to update.
+3. Set the **Primary action color** and **Text color** with the color picker
+   or enter a six-digit hex value such as \`#173f39\`.
+4. Review the **Preview** section to see how the colors appear on a light
+   workspace surface.
+5. Choose colors that meet the displayed 4.5:1 contrast requirement. You
+   cannot save until both values meet it.
+6. Select **Save light-mode colors**.
+
+The primary action color is used with white button text. The text color must
+remain readable on white and light page surfaces. Dark mode and status colors
+are unchanged.
+
+To return to ChargePilot's shared colors, select **Use ChargePilot defaults**.
+The change applies to the workspace the next time its users load the console.`,
+  },
+  {
     title: "Invite people to your tenant",
     slug: "invite-people",
     summary:
