@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 export default function SiteError({
   reset,
 }: {
@@ -12,11 +14,19 @@ export default function SiteError({
       <h1>We couldn’t load the ChargePilot guides.</h1>
       <p>
         The documentation service did not return its published content. Try
-        again in a moment, or open the support page from ChargePilot.
+        again in a moment, or contact the ChargePilot support team.
       </p>
-      <button className="button-link" onClick={reset} type="button">
-        Try again
-      </button>
+      <div className="error-actions">
+        <button className="button-link" onClick={reset} type="button">
+          Try again
+        </button>
+        <Link
+          className="secondary-link"
+          href="https://console-chargepilot.endusercompute.in/support"
+        >
+          Contact support
+        </Link>
+      </div>
     </main>
   );
 }

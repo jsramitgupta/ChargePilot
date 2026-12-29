@@ -24,15 +24,16 @@ export default async function GuidePage({ params }: GuidePageProps) {
       <main id="main-content" className="article-content">
         <article>
           <header className="article-heading">
-            <Link className="back-link" href="/">
-              All help topics
-            </Link>
-            <p className="article-section">{guide.section}</p>
+            <nav className="breadcrumbs" aria-label="Breadcrumb">
+              <Link href="/">Documentation</Link>
+              <span aria-hidden="true">/</span>
+              <span>{guide.section}</span>
+            </nav>
             <h1>{guide.title}</h1>
             <p className="article-summary">{guide.summary}</p>
             <div className="article-meta">
               <span>{audienceLabel(guide.audience)}</span>
-              <span>{guide.readingMinutes} min read</span>
+              <span>{guide.readingMinutes} minute read</span>
             </div>
           </header>
           <div className="markdown-body">

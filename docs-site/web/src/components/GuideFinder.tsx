@@ -32,18 +32,25 @@ export function GuideFinder({ guides }: { guides: GuideSummary[] }) {
   }, [audience, guides, query]);
 
   return (
-    <section className="topic-finder" aria-labelledby="topic-finder-heading">
+    <section
+      className="topic-finder"
+      id="guide-finder"
+      aria-labelledby="topic-finder-heading"
+    >
       <div className="finder-heading">
         <div>
-          <p className="eyebrow">Find a task</p>
-          <h2 id="topic-finder-heading">What are you trying to do?</h2>
+          <p className="eyebrow">Browse the guides</p>
+          <h2 id="topic-finder-heading">What do you need to do?</h2>
+          <p className="finder-summary">
+            Search by task, or narrow the list to the guidance written for you.
+          </p>
         </div>
         <label className="search-field">
-          <span>Search help topics</span>
+          <span>Search guides</span>
           <input
             autoComplete="off"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="For example, invite a teammate"
+            placeholder="Try “connect a device”"
             type="search"
             value={query}
           />
@@ -62,8 +69,12 @@ export function GuideFinder({ guides }: { guides: GuideSummary[] }) {
           </button>
         ))}
       </div>
+      <p className="results-count" aria-live="polite">
+        {filteredGuides.length}{" "}
+        {filteredGuides.length === 1 ? "guide" : "guides"}
+      </p>
       {filteredGuides.length > 0 ? (
-        <ul className="topic-list" aria-live="polite">
+        <ul className="topic-list">
           {filteredGuides.map((guide) => (
             <li key={guide.slug}>
               <Link href={`/guides/${guide.slug}`}>
@@ -72,17 +83,28 @@ export function GuideFinder({ guides }: { guides: GuideSummary[] }) {
                   <span>{guide.summary}</span>
                 </span>
                 <span className="topic-meta">
-                  {guide.section} · {guide.readingMinutes} min
+                  <span>{guide.section}</span>
+                  <span>{guide.readingMinutes} min read</span>
                 </span>
               </Link>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="empty-search" role="status">
-          No topics match that search. Try a different word or clear the
-          audience filter.
-        </p>
+        <div className="empty-search" role="status">
+          <p>No guides match those filters.</p>
+          <span>Try a shorter search or include all audiences.</span>
+          <button
+            className="clear-filters"
+            onClick={() => {
+              setQuery("");
+              setAudience("all");
+            }}
+            type="button"
+          >
+            Clear search and filters
+          </button>
+        </div>
       )}
     </section>
   );

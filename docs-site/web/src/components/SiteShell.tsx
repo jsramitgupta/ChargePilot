@@ -26,40 +26,44 @@ export function SiteShell({
           </span>
           <span>
             <strong>ChargePilot</strong>
-            <small>Help for your workspace</small>
+            <small>Documentation</small>
           </span>
         </Link>
-        <nav className="header-actions" aria-label="Account links">
-          <Link href="https://console-chargepilot.endusercompute.in/login">
+        <nav className="header-actions" aria-label="Documentation actions">
+          <Link className="browse-link" href="/#guide-finder">
+            Browse guides
+          </Link>
+          <Link
+            className="console-link"
+            href="https://console-chargepilot.endusercompute.in/login"
+          >
             Open ChargePilot
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="M3.5 8h9m-3.5-3.5L12.5 8 9 11.5" />
+            </svg>
           </Link>
         </nav>
       </header>
+      <nav className="mobile-topic-menu" aria-label="Help topics">
+        <details>
+          <summary>
+            <span>Browse topics</span>
+            <span className="mobile-topic-count">{guides.length} guides</span>
+          </summary>
+          <div className="mobile-topic-panel">
+            <TopicSections sections={sections} activeSlug={activeSlug} />
+            <p className="rail-footer">
+              Need help with your account?{" "}
+              <Link href="https://console-chargepilot.endusercompute.in/support">
+                Contact support
+              </Link>
+            </p>
+          </div>
+        </details>
+      </nav>
       <div className="page-frame">
         <aside className="topic-rail" aria-label="Help topics">
-          <p className="rail-heading">Topics</p>
-          {sections.map(([section, items]) => (
-            <section className="rail-section" key={section}>
-              <h2>{section}</h2>
-              <ul>
-                {items.map((guide) => (
-                  <li key={guide.slug}>
-                    <Link
-                      aria-current={
-                        guide.slug === activeSlug ? "page" : undefined
-                      }
-                      className={
-                        guide.slug === activeSlug ? "active-topic" : undefined
-                      }
-                      href={`/guides/${guide.slug}`}
-                    >
-                      {guide.title}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <TopicSections sections={sections} activeSlug={activeSlug} />
           <p className="rail-footer">
             Need help with your account?{" "}
             <Link href="https://console-chargepilot.endusercompute.in/support">
@@ -71,9 +75,43 @@ export function SiteShell({
       </div>
       <footer className="site-footer">
         <span>ChargePilot documentation</span>
-        <span>Battery rules stay on the ChargePilot server.</span>
+        <span>Battery decisions stay on the ChargePilot server.</span>
       </footer>
     </div>
+  );
+}
+
+function TopicSections({
+  sections,
+  activeSlug,
+}: {
+  sections: [string, GuideSummary[]][];
+  activeSlug?: string;
+}) {
+  return (
+    <>
+      <p className="rail-heading">Documentation</p>
+      {sections.map(([section, items]) => (
+        <section className="rail-section" key={section}>
+          <h2>{section}</h2>
+          <ul>
+            {items.map((guide) => (
+              <li key={guide.slug}>
+                <Link
+                  aria-current={guide.slug === activeSlug ? "page" : undefined}
+                  className={
+                    guide.slug === activeSlug ? "active-topic" : undefined
+                  }
+                  href={`/guides/${guide.slug}`}
+                >
+                  {guide.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
   );
 }
 

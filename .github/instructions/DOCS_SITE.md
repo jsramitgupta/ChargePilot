@@ -44,6 +44,17 @@ follow-up/action, affected platform, and any limitation. Run the
 [`docs-content-maintenance` skill](../skills/docs-content-maintenance/SKILL.md)
 for the full content review workflow.
 
+## Web presentation
+
+The public portal uses a ChargePilot-specific forest and river-blue palette,
+system fonts, and a quiet article layout. Do not add a remote font dependency
+or copy another product's branding. On wide screens, topic links stay in a
+left-side rail; on narrow screens, use the keyboard-accessible “Browse topics”
+disclosure. The landing page's search and audience filters operate on published
+Strapi guides only. Preserve the system light/dark theme, visible keyboard
+focus, reduced-motion support, and the server-side battery decision boundary
+shown in the landing-page flow.
+
 ## Release and deployment
 
 GitHub Actions runs the docs frontend lint/build and CMS build in CI. CI also

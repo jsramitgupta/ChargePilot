@@ -14,21 +14,25 @@ export default async function Home() {
       <main id="main-content" className="home-content">
         <section className="hero">
           <div className="hero-copy">
-            <p className="eyebrow">ChargePilot help</p>
-            <h1>Clear answers for the people and devices in your workspace.</h1>
+            <p className="eyebrow">ChargePilot documentation</p>
+            <h1>Set up ChargePilot with confidence.</h1>
             <p className="hero-summary">
-              Set up your account, enroll battery-reporting devices, and
-              understand how ChargePilot controls your switches.
+              Find clear steps for managing workspaces, connecting devices, and
+              understanding battery automation.
             </p>
-            <Link className="text-link" href="/guides/getting-started">
-              Start with the basics
+            <Link className="hero-link" href="#guide-finder">
+              Find a guide
+              <svg aria-hidden="true" viewBox="0 0 16 16">
+                <path d="M3.5 8h9m-3.5-3.5L12.5 8 9 11.5" />
+              </svg>
             </Link>
           </div>
           <div
             className="power-path"
             role="img"
-            aria-label="Battery report flows through a ChargePilot rule and site connector to a local switch"
+            aria-label="A fresh battery report informs a server-side rule, which uses a site connector to set a local switch"
           >
+            <p className="path-heading">From report to action</p>
             <div className="path-node battery-node">
               <span className="battery-icon" aria-hidden="true">
                 <span />

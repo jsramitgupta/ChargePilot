@@ -3,11 +3,11 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "ChargePilot help",
-    template: "%s | ChargePilot help",
+    default: "ChargePilot documentation",
+    template: "%s | ChargePilot docs",
   },
   description:
-    "Task-based guides for ChargePilot tenant administrators and users.",
+    "Practical guides for setting up ChargePilot, managing devices, and understanding battery automation.",
   metadataBase: new URL(
     process.env.DOCS_SITE_URL ??
       "https://docs-chargepilot.endusercompute.in",
