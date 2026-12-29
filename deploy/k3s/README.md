@@ -3,9 +3,9 @@
 This document describes the ChargePilot k3s deployment for operators and AI
 agents that need to rebuild or recover it. It combines the checked-in manifests
 with an inspection of the local Colima cluster on 2026-12-29, including the
-Sensor Scripts schema upgrade. Treat live replica counts, image tags, and Argo
-CD revision as a dated snapshot; the manifests and GitOps repository are the
-desired-state source.
+Sensor Scripts and tenant-branding schema upgrades. Treat live replica counts,
+image tags, and Argo CD revision as a dated snapshot; the manifests and GitOps
+repository are the desired-state source.
 
 For general deployment workflows, secret creation, upgrades, and safety rules,
 see [the deployment guide](../../.github/instructions/DEPLOYMENT.md). Do not
@@ -20,33 +20,37 @@ copy credentials from the live cluster into this document or Git.
   6 GiB memory, and a 100 GiB virtual disk.
 - Argo CD Application `argocd/chargepilot` uses
   `https://github.com/jsramitgupta/ChargePilot.git`, branch `main`, and path
-  `deploy/k3s`. The current Argo CD revision and image-promotion commit are
-  `fd078dbc15507c58e8064006240e0e88b4cf0810`; the immutable API, frontend, and
-  docs-CMS image tags below were built from
-  `b5af9f7692288e4929b56d9c5113d7c0e83fe3bc`.
-  Later documentation-only commits can advance the Argo CD source revision
-  without changing these image tags. The checked-in Application uses SSH
-  while the live Application uses HTTPS. The GitHub repository is public;
-  configure and verify a read-only Argo CD deploy key before making it private.
+  `deploy/k3s`. The image-promotion revision for this snapshot is
+  `6084710dfb8c17826b9dedd610424b1427d298ad`; it updates the docs-CMS tag.
+  The API and frontend tags below were built from
+  `0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`; the docs-CMS tag was built from
+  `67ada711c5bf4dbebc302735f4724d8f4e588cf7`. Later documentation-only commits
+  can advance the Argo CD source revision without changing these image tags.
+  The checked-in Application uses SSH while the live Application uses HTTPS.
+  The GitHub repository is public; configure and verify a read-only Argo CD
+  deploy key before making it private.
 - API, frontend, outbox relay, and automation consumer are each at one Ready
   replica. All six pods in `chargepilot` and all three pods in
   `chargepilot-docs` were Running and Ready after rollout.
 - API-family image:
-  `endusercompute/chargepilot-api:sha-b5af9f7692288e4929b56d9c5113d7c0e83fe3bc`.
+  `endusercompute/chargepilot-api:sha-0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`.
   The API, relay, and consumer use this same image.
 - Frontend image:
-  `endusercompute/chargepilot-frontend:sha-b5af9f7692288e4929b56d9c5113d7c0e83fe3bc`.
+  `endusercompute/chargepilot-frontend:sha-0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`.
 - Docs web image:
   `endusercompute/chargepilot-docs-web:sha-7296db79381dc6fa5800b951c509819cf4292280`;
   this image was unchanged by the Smart Groups update.
 - Docs CMS image:
-  `endusercompute/chargepilot-docs-cms:sha-b5af9f7692288e4929b56d9c5113d7c0e83fe3bc`.
+  `endusercompute/chargepilot-docs-cms:sha-67ada711c5bf4dbebc302735f4724d8f4e588cf7`.
 - Data images: `postgres:16-alpine` and `apache/kafka:4.1.1`.
 - PostgreSQL and Kafka are each one Ready StatefulSet replica. Their
   `local-path` claims are 20 GiB and 10 GiB; the docs PostgreSQL claim is
   2 GiB. These volumes are local to the Colima node.
 - The Sensor Scripts migration was applied after verifying a private database
-  backup and testing the upgrade and rollback against a restored copy.
+  backup and testing the upgrade and rollback against a restored copy. Before
+  the tenant-branding migration, a fresh private full backup was restored in
+  an isolated PostgreSQL 16 container; the migration passed twice and its
+  rollback was verified against a schema-only restore.
 - `chargepilot-runtime`, `chargepilot-dockerhub`, `docs-runtime`, and
   `chargepilot-docs-dockerhub` Secrets are present. The optional
   `chargepilot-smtp` and `chargepilot-agent-release` Secrets were absent from
