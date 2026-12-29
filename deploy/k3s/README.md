@@ -21,9 +21,10 @@ copy credentials from the live cluster into this document or Git.
 - Argo CD Application `argocd/chargepilot` uses
   `https://github.com/jsramitgupta/ChargePilot.git`, branch `main`, and path
   `deploy/k3s`. The image-promotion revision for this snapshot is
-  `6084710dfb8c17826b9dedd610424b1427d298ad`; it updates the docs-CMS tag.
-  The API and frontend tags below were built from
-  `0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`; the docs-CMS tag was built from
+  `96186bc97384f3f55e3f11261fded80ca42ac830`; it updates the frontend tag.
+  The API image was built from
+  `0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`, the frontend image from
+  `3ab2d2af335f601088f225c75e430a2ff1194174`, and the docs-CMS image from
   `67ada711c5bf4dbebc302735f4724d8f4e588cf7`. Later documentation-only commits
   can advance the Argo CD source revision without changing these image tags.
   The checked-in Application uses SSH while the live Application uses HTTPS.
@@ -36,7 +37,7 @@ copy credentials from the live cluster into this document or Git.
   `endusercompute/chargepilot-api:sha-0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`.
   The API, relay, and consumer use this same image.
 - Frontend image:
-  `endusercompute/chargepilot-frontend:sha-0cbb1f28baf921e2b57a2326d2c3dee19d1172bb`.
+  `endusercompute/chargepilot-frontend:sha-3ab2d2af335f601088f225c75e430a2ff1194174`.
 - Docs web image:
   `endusercompute/chargepilot-docs-web:sha-7296db79381dc6fa5800b951c509819cf4292280`;
   this image was unchanged by the Smart Groups update.
