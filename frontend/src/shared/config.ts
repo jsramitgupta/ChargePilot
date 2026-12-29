@@ -3,7 +3,6 @@ declare global {
     CHARGEPILOT_CONFIG?: {
       apiBaseUrl?: string
       frontendUrl?: string
-      turnstileSiteKey?: string
     }
     turnstile?: {
       render: (container: HTMLElement, options: {

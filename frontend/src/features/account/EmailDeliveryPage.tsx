@@ -6,6 +6,7 @@ import { apiFetch } from '../../shared/api'
 import { ErrorCard, LoadingCard, PageHeader } from '../../shared/components'
 import { useSession } from '../../shared/hooks'
 import type { SmtpSettings } from '../../shared/types'
+import { SupportInboxSettings } from './SupportInboxSettings'
 
 type SmtpDraft = Pick<
   SmtpSettings,
@@ -82,7 +83,7 @@ export function EmailDeliveryPage() {
   if (!canManage) {
     return (
       <div className="space-y-6">
-        <PageHeader eyebrow="Workspace" title="Email delivery" description="Configure the mail server used by this workspace." />
+        <PageHeader eyebrow="Advanced settings" title="Email delivery" description="Configure the mail server used by this workspace." />
         <ErrorCard message="Only tenant administrators and Super Admins can manage email delivery." />
       </div>
     )
@@ -128,7 +129,7 @@ export function EmailDeliveryPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Workspace"
+        eyebrow="Advanced settings"
         title="Email delivery"
         description="Choose which mail server sends account verification, invitations, and support messages."
       />
@@ -319,6 +320,7 @@ export function EmailDeliveryPage() {
           </p>
         </form>
       </details>
+      {isSuperAdmin && <SupportInboxSettings />}
     </div>
   )
 }

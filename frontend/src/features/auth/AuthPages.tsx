@@ -16,7 +16,7 @@ import { useAppTheme } from '../../app/useAppTheme'
 
 import { apiFetch } from '../../shared/api'
 
-import { type User } from '../../shared/types'
+import { type PublicAuthConfiguration, type User } from '../../shared/types'
 
 import { queryClient } from '../../app/queryClient'
 
@@ -76,11 +76,23 @@ export function TurnstileChallenge({
   action?: string
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const siteKey = window.CHARGEPILOT_CONFIG?.turnstileSiteKey ?? ''
+  const authConfigurationQuery = useQuery({
+    queryKey: ['public-auth-configuration'],
+    queryFn: () => apiFetch<PublicAuthConfiguration>('/api/v1/auth/config'),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  })
+  const siteKey = !authConfigurationQuery.isFetching && !authConfigurationQuery.isError
+    && authConfigurationQuery.data?.turnstile_enabled
+    ? authConfigurationQuery.data.turnstile_site_key
+    : ''
   const [widgetError, setWidgetError] = useState('')
 
   useEffect(() => {
-    if (!siteKey) return
+    if (!siteKey) {
+      onToken('')
+      return
+    }
 
     let disposed = false
     let widgetId: string | undefined
@@ -119,7 +131,13 @@ export function TurnstileChallenge({
     <div className="turnstile-verification">
       {siteKey
         ? <div ref={containerRef} aria-label="Human verification challenge" />
-        : <p className="turnstile-status" role="alert">New account registration is currently unavailable. Human verification has not been configured.</p>}
+        : authConfigurationQuery.isLoading || authConfigurationQuery.isFetching
+          ? <p className="turnstile-status" role="status">Loading human verification…</p>
+          : <p className="turnstile-status" role="alert">
+              {authConfigurationQuery.isError
+                ? 'Human verification settings could not be loaded. Check your connection and refresh.'
+                : 'New account registration is currently unavailable. Human verification has not been configured.'}
+            </p>}
       {widgetError && <p className="turnstile-status" role="alert">{widgetError}</p>}
     </div>
   )

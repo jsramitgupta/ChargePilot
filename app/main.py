@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.admin import router as admin_router
+from app.api.advanced_settings import router as advanced_settings_router
 from app.api.auth import router as auth_router
 from app.api.connectors import router as connectors_router
 from app.api.devices import router as devices_router
@@ -223,6 +224,7 @@ app.include_router(health_router)
 app.include_router(telemetry_router, prefix=settings.api_v1_prefix)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(admin_router, prefix=settings.api_v1_prefix)
+app.include_router(advanced_settings_router, prefix=settings.api_v1_prefix)
 app.include_router(connectors_router, prefix=settings.api_v1_prefix)
 app.include_router(endpoints_router, prefix=settings.api_v1_prefix)
 app.include_router(endpoint_enrollment_router, prefix=settings.api_v1_prefix)

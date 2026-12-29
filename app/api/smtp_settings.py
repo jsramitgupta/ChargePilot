@@ -21,6 +21,7 @@ from app.services.smtp_configuration import (
     smtp_configuration_from_environment,
     smtp_scope_key,
 )
+from app.services.system_configuration import resolve_support_recipient
 from app.services.support_email import send_smtp_test_email
 
 
@@ -133,6 +134,14 @@ def _response(
 ) -> dict[str, object]:
     saved = db.get(SmtpConfiguration, scope_key)
     effective = _resolve_effective_configuration(db, tenant_id)
+    try:
+        support_recipient, _ = resolve_support_recipient(db)
+    except RuntimeError:
+        logger.exception("Stored support recipient could not be resolved.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stored support email settings are unavailable. Verify the configured settings.",
+        ) from None
 
     if saved is not None:
         fields = {
@@ -174,7 +183,7 @@ def _response(
         ),
         "effective_configured": effective is not None,
         "effective_source": effective.source if effective is not None else "none",
-        "support_recipient": settings.support_recipient,
+        "support_recipient": support_recipient,
         **fields,
     }
 

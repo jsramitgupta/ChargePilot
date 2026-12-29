@@ -1,5 +1,13 @@
 # ChargePilot coding instructions
 
+## Required development workflow
+
+Before any code, test, documentation, configuration, or deployment change,
+read and follow
+[the mandatory ChargePilot Development skill](skills/chargepilot-development/SKILL.md).
+Apply it to every development task, alongside any relevant focused skill; do
+not skip it when another skill is loaded.
+
 Before changing code, read `.github/instructions/CURRENT_STATE.md` and the
 specific architecture/API/deployment reference for the files being changed.
 Use `.github/instructions/README.md` as the index; do not load unrelated

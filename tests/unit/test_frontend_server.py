@@ -34,21 +34,14 @@ def test_runtime_config_is_injected_without_caching(frontend_server_url):
     assert json.loads(content.removeprefix("window.CHARGEPILOT_CONFIG = ").rstrip(";\n")) == {
         "apiBaseUrl": "https://api.example.com",
         "frontendUrl": "https://app.example.com",
-        "turnstileSiteKey": "",
     }
 
 
-def test_frontend_runtime_config_exposes_only_the_public_turnstile_key(
-    frontend_server_url,
-    monkeypatch,
-):
-    monkeypatch.setattr(frontend_server.settings, "turnstile_site_key", "public-site-key")
-
+def test_frontend_runtime_config_does_not_expose_turnstile_keys(frontend_server_url):
     with urllib.request.urlopen(f"{frontend_server_url}/runtime-config.js") as response:
         content = response.read().decode()
 
-    config = json.loads(content.removeprefix("window.CHARGEPILOT_CONFIG = ").rstrip(";\n"))
-    assert config["turnstileSiteKey"] == "public-site-key"
+    assert "turnstile" not in content.casefold()
 
 
 def test_frontend_routes_fall_back_to_the_spa_and_missing_assets_404(frontend_server_url):

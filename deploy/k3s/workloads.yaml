@@ -148,12 +148,6 @@ spec:
               value: https://api-chargepilot.endusercompute.in
             - name: CHARGEPILOT_FRONTEND_URL
               value: https://console-chargepilot.endusercompute.in
-            - name: CHARGEPILOT_TURNSTILE_SITE_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: chargepilot-runtime
-                  key: CHARGEPILOT_TURNSTILE_SITE_KEY
-                  optional: true
           resources:
             requests:
               cpu: 50m

@@ -12,6 +12,8 @@ for an existing API or runtime feature.
   that use the `AGENTS.md` convention.
 - [Claude and coding-agent context](../../CLAUDE.md) — concise product summary
   and links to the current source-of-truth documents.
+- [Mandatory ChargePilot Development workflow](../skills/chargepilot-development/SKILL.md)
+  — required for every implementation, validation, and delivery task.
 - [Task workflows](../skills/) — frontend design, documentation maintenance,
   and k3s validation procedures.
 - [CURRENT_STATE.md](CURRENT_STATE.md) — current implementation and persistent project guidance.

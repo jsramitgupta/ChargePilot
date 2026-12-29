@@ -156,6 +156,8 @@ Key runtime modules:
   authenticated support requests and scoped SMTP test messages
 - `app/services/smtp_configuration.py` — tenant/global/environment SMTP
   precedence and encrypted-credential resolution
+- `app/services/system_configuration.py` — Super Admin global Turnstile and
+  support-inbox configuration with encrypted-secret and environment-fallback resolution
 
 ### 3.3 Data model layer
 
@@ -177,8 +179,9 @@ The model set in `app/models/` includes:
 - `SmtpConfiguration` — unique global or tenant-scoped SMTP settings with
   encrypted passwords
 - `AccountInvitation` — tenant-scoped, hash-only, expiring single-use account setup links
-- `Tenant` and `SystemSetting` — tenant agent-token ownership and installation
-  settings
+- `Tenant` and `SystemSetting` — tenant agent-token ownership, installation
+  settings, and global advanced settings; Turnstile secrets use the existing
+  application encryption key
 - `SiteConnector` and `DeviceCommand` — connector identity and durable
   desired-state delivery
 - `TelemetryOutbox` and `TelemetryAutomationCursor` — transactional event

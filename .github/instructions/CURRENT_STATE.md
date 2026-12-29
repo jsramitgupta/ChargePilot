@@ -83,8 +83,11 @@ was not rechecked. Follow the private-visibility checklist in
 The frontend is a Vite-built React application in `frontend/`. It currently
 provides sign-in/registration, dashboard, switches, mappings, dynamic Smart
 Groups, remote Scripts, endpoints, events, connector administration, profile,
-user/tenant administration, workspace branding and email delivery, agent setup, and super-admin account pages. Authenticated in-app navigation stays
-within React Router, with the dev server serving the SPA for direct page loads.
+user/tenant administration, workspace branding, advanced settings, agent setup,
+and Super Admin account pages. Advanced settings currently cover email
+delivery, the global support inbox, and public sign-up protection.
+Authenticated in-app navigation stays within React Router, with the dev server
+serving the SPA for direct page loads.
 FastAPI serves JSON APIs and downloads; installable agent binaries are streamed
 from the latest `agents-v*` GitHub Release through public API endpoints. For a
 private repository the API needs a repository-scoped, contents-read GitHub token
@@ -365,19 +368,25 @@ deployment and rebuild prerequisites.
    accepts a tenant-admin/manager-issued legacy one-time code; new managed-role
    invitations are sent by email with a single-use password setup link. Both
    public signup paths additionally require server-verified
-   Cloudflare Turnstile before an account or tenant can be created. Production
-   registration fails closed when Turnstile keys are missing. Tenant signup
-   also requires an effective global or environment SMTP configuration and a public frontend origin; newly
-   registered users must verify their unique email link before login. Existing
+   Cloudflare Turnstile before an account or tenant can be created. Super
+   Admins manage the Turnstile site/secret pair in Advanced settings; saved
+   values override deployment environment values, whose pair remains a
+   fallback. The secret is encrypted with `CHARGEPILOT_ENCRYPTION_KEY` and
+   never returned. Production registration fails closed when Turnstile keys
+   are missing. Tenant signup also requires an effective global or environment
+   SMTP configuration and a public frontend origin; newly registered users
+   must verify their unique email link before login. Existing
    users and admin-created accounts remain verified. Tenant signup creates
    the tenant and its first admin. Authenticated
    navigation and connector, profile, account, user, tenant, and agent setup
    workflows are React routes. Signed-in users can contact the configured
    support inbox from the React navigation using the tenant's effective SMTP.
    Tenant admins manage their own workspace SMTP override; Super Admins manage
-   the global configuration. Saved SMTP passwords use the application
-   encryption key and are never returned by the API. Signed-in users can change
-   their own password from the Account page using the authenticated auth API.
+   global SMTP and the support inbox in Advanced settings. The saved support
+   inbox overrides `CHARGEPILOT_SUPPORT_RECIPIENT`. Saved SMTP passwords use
+   the application encryption key and are never returned by the API. Signed-in
+   users can change their own password from the Account page using the
+   authenticated auth API.
    Account settings select the user's display time zone from a region-grouped
    IANA time-zone dropdown; timestamps throughout the app follow that choice.
    People & Invites sends role- and tenant-scoped invitations by email with a

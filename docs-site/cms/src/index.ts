@@ -125,8 +125,8 @@ override. Managers and standard users cannot change these settings.
 
 ## Configure a workspace mail server
 
-1. Open **Email delivery** in the **Workspace** section of the ChargePilot
-   console.
+1. Open **Email delivery** in the **Advanced settings** section of the
+   ChargePilot console.
 2. Enter the **SMTP host**, **Port**, and **SMTP username** provided by your
    email provider.
 3. Enter the SMTP password. A saved password is never shown again; leave this
@@ -140,6 +140,21 @@ override. Managers and standard users cannot change these settings.
 Saved passwords are encrypted using the application's existing encryption
 key. Never share them in a support request or change that key after saving.
 
+## Set the support inbox (Super Admin only)
+
+The support inbox is separate from the SMTP server. Support form messages from
+all workspaces go to this address.
+
+1. Open **Advanced settings** and select **Email delivery**.
+2. Under **Support inbox**, enter the address that should receive support
+   requests.
+3. Select **Save support inbox**.
+
+The saved address overrides the deployment-provided
+\`CHARGEPILOT_SUPPORT_RECIPIENT\`. Select **Restore deployment default** to
+remove the saved address and use the deployment value again. People using the
+support form cannot choose the recipient.
+
 ## Understand which server sends mail
 
 For workspace mail, ChargePilot uses this order: the workspace SMTP override,
@@ -150,7 +165,8 @@ can see whether a fallback is active but cannot view global server details.
 New tenant registration happens before a workspace admin can configure an
 override, so the service must have global or deployment SMTP configured.
 Support messages still go to the support inbox configured by the service
-operator; changing the SMTP server does not change that destination.
+operator; changing the SMTP server does not change that destination. A Super
+Admin can change the support inbox separately in **Advanced settings**.
 
 ## Remove a workspace override
 
@@ -158,6 +174,42 @@ Select **Remove saved settings** to remove only this workspace's SMTP
 configuration. Mail delivery then falls back to the global or deployment
 configuration. Contact the service operator if email delivery remains
 unavailable.`,
+  },
+  {
+    title: "Configure sign-up protection",
+    slug: "configure-sign-up-protection",
+    summary:
+      "Manage the Cloudflare Turnstile keys that protect public account registration.",
+    audience: "all",
+    section: "Your account",
+    sortOrder: 28,
+    readingMinutes: 3,
+    body: `## Who can manage sign-up protection
+
+Only a Super Admin can configure the Cloudflare Turnstile keys used by public
+account registration and verification-link requests. The keys are global to
+the ChargePilot installation.
+
+## Save the Turnstile keys
+
+1. In the console, open **Advanced settings** and select **Sign-up protection**.
+2. Enter the **Site key** and matching **Secret key** from a Turnstile widget
+   configured for the ChargePilot frontend hostname.
+3. Select **Save keys**. A complete key pair is required before public
+   registration is enabled.
+
+The site key is public. The secret key is encrypted with ChargePilot's existing
+encryption key and is never displayed again. If you change the site key, enter
+its matching secret key too. The API verifies challenges against the configured
+frontend hostname and the registration action; the settings page does not
+change that hostname or bypass server verification.
+
+## Environment fallback
+
+ChargePilot uses a saved key pair first, then the deployment environment
+fallback. Select **Remove saved keys** to restore that fallback. If neither
+source provides both keys, public registration remains disabled. Preserve the
+application encryption key because it protects saved secrets.`,
   },
   {
     title: "Invite people to your tenant",

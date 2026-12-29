@@ -1,6 +1,6 @@
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
 
-import { Activity, BatteryCharging, Bell, Building2, Cable, ChevronDown, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, Palette, PlugZap, Plus, ShieldCheck, TerminalSquare, Users } from 'lucide-react'
+import { Activity, BatteryCharging, Bell, Building2, Cable, ChevronDown, Cpu, LayoutGrid, LogOut, Mail, Menu, MonitorSmartphone, Network, Palette, PlugZap, Plus, Settings2, ShieldCheck, TerminalSquare, Users } from 'lucide-react'
 
 import { useEffect, useState } from 'react'
 
@@ -40,6 +40,10 @@ import { BrandingPage } from '../features/account/BrandingPage'
 
 import { EmailDeliveryPage } from '../features/account/EmailDeliveryPage'
 
+import { AdvancedSettingsLayout } from '../features/settings/AdvancedSettingsLayout'
+
+import { TurnstileSettingsPage } from '../features/settings/TurnstileSettingsPage'
+
 import { SupportPage } from '../features/support/SupportPage'
 
 import { useSession } from '../shared/hooks'
@@ -68,7 +72,9 @@ const routeContext: Record<string, { group: string; label: string }> = {
   '/users': { group: 'Workspace', label: 'People & invites' },
   '/tenants': { group: 'Workspace', label: 'Tenants' },
   '/branding': { group: 'Workspace', label: 'Branding' },
-  '/email-delivery': { group: 'Workspace', label: 'Email delivery' },
+  '/advanced-settings': { group: 'Advanced settings', label: 'Email delivery' },
+  '/advanced-settings/email-delivery': { group: 'Advanced settings', label: 'Email delivery' },
+  '/advanced-settings/signup-protection': { group: 'Advanced settings', label: 'Sign-up protection' },
   '/profile': { group: 'Account', label: 'Account settings' },
   '/support': { group: 'Account', label: 'Contact support' },
 }
@@ -97,7 +103,12 @@ export function App() {
             <Route path="/users" element={<UsersPage />} />
             <Route path="/tenants" element={<TenantsPage />} />
             <Route path="/branding" element={<BrandingPage />} />
-            <Route path="/email-delivery" element={<EmailDeliveryPage />} />
+            <Route path="/advanced-settings" element={<AdvancedSettingsLayout />}>
+              <Route index element={<Navigate to="email-delivery" replace />} />
+              <Route path="email-delivery" element={<EmailDeliveryPage />} />
+              <Route path="signup-protection" element={<TurnstileSettingsPage />} />
+            </Route>
+            <Route path="/email-delivery" element={<Navigate to="/advanced-settings/email-delivery" replace />} />
             <Route path="/agent" element={<AgentSetupPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -200,9 +211,19 @@ function AppShell({ user }: { user: User }) {
         ...(isWorkspaceManager ? [{ to: '/users', label: 'People & invites', icon: Users }] : []),
         ...(user.role === 'super_admin' ? [{ to: '/tenants', label: 'Tenants', icon: Building2 }] : []),
         ...(canManageBranding ? [{ to: '/branding', label: 'Branding', icon: Palette }] : []),
-        ...(canManageBranding ? [{ to: '/email-delivery', label: 'Email delivery', icon: Mail }] : []),
       ],
     },
+    ...(canManageBranding
+      ? [{
+          label: 'Advanced settings',
+          items: [
+            { to: '/advanced-settings/email-delivery', label: 'Email delivery', icon: Mail },
+            ...(user.role === 'super_admin'
+              ? [{ to: '/advanced-settings/signup-protection', label: 'Sign-up protection', icon: Settings2 }]
+              : []),
+          ],
+        }]
+      : []),
   ]
 
   return (

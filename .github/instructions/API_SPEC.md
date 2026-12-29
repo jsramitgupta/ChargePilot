@@ -18,8 +18,10 @@ The root app is served by `app.main` and the main routes are registered as:
 - `/api/v1/connectors`
 - `/api/v1/mappings`
 - `/api/v1/events`
+- `/api/v1/auth/config`
 - `/api/v1/tenant/branding`
 - `/api/v1/admin/smtp-settings`
+- `/api/v1/admin/advanced-settings`
 - `/api/v1/smart-groups`
 - `/api/v1/endpoint-sensors` (legacy fixed-sensor agent compatibility)
 - `/api/v1/script-tasks`
@@ -44,7 +46,12 @@ Next.js/Strapi documentation site does not provide product operations. Legacy
 page GETs redirect to the configured frontend.
 Both public signup modes require a Cloudflare Turnstile token, verified
 server-side against the configured frontend hostname and the `registration`
-action. Production signup fails closed if Turnstile is not configured.
+action. `GET /api/v1/auth/config` supplies only the public site key to the
+registration UI. A Super Admin can save the site/secret pair in Advanced
+settings; database settings take precedence over deployment environment
+values. The secret is encrypted using the existing application key and is
+never returned. Signup fails closed unless a complete key pair and frontend
+hostname are configured.
 Standard-user signup also requires a valid one-time tenant invite. Browser
 mutations reject a supplied `Origin` that does not exactly match the configured
 frontend origin. New accounts require a unique email address and effective
@@ -57,7 +64,8 @@ and returns a generic response to avoid disclosing account existence.
 Existing accounts and accounts created by administrators remain verified.
 Signed-in users can contact the configured support inbox using
 `GET /api/v1/support/config` and `POST /api/v1/support/email`. The recipient is
-server-configured; requests cannot select arbitrary recipients. Email delivery
+server-configured or set by a Super Admin in Advanced settings; requests cannot
+select arbitrary recipients. Email delivery
 uses the recipient's tenant SMTP override, then saved global SMTP, then
 deployment environment SMTP. Tenant administrators can manage only their own
 workspace settings; only Super Admins can manage global settings. SMTP
@@ -121,10 +129,11 @@ generic message whether an unverified account exists or not.
 ### 2.0.4 Support contact
 
 `GET /api/v1/support/config` reports whether SMTP is configured and which
-support inbox receives messages. `POST /api/v1/support/email` accepts
+support inbox receives messages. A saved Super Admin support inbox takes
+precedence over `CHARGEPILOT_SUPPORT_RECIPIENT` (default
+`chargepilot.support@endusercompute.in`). `POST /api/v1/support/email` accepts
 `{"reply_email":"user@example.com","subject":"Help","body":"..."}` and sends
-the message to `CHARGEPILOT_SUPPORT_RECIPIENT` (default
-`chargepilot.support@endusercompute.in`). It requires an authenticated
+the message to that effective inbox. It requires an authenticated
 session, uses the reply address only as `Reply-To`, limits the subject to one
 line and the body to 5,000 characters, and returns HTTP 202 after SMTP accepts
 the message.
@@ -152,6 +161,30 @@ and support email. Otherwise, saved global settings apply, followed by
 an administrator can save a tenant override, so it requires global or
 environment SMTP. Changing the application encryption key makes stored SMTP
 passwords unreadable; preserve the existing key.
+
+### 2.0.6 Advanced system settings
+
+Only a Super Admin can call these endpoints. `GET
+/api/v1/admin/advanced-settings` returns the effective Turnstile public site
+key, configured/source indicators, and effective support inbox. It never
+returns the Turnstile secret. Responses are not cacheable.
+
+- `PUT /api/v1/admin/advanced-settings/turnstile` accepts
+  `{"site_key":"public-key","secret_key":"private-key"}`. A blank or omitted
+  secret preserves the saved secret only when the site key is unchanged.
+  Creating a configuration or changing the site key requires the matching
+  secret. The secret is encrypted at rest with `CHARGEPILOT_ENCRYPTION_KEY`.
+- `DELETE /api/v1/admin/advanced-settings/turnstile` removes the saved pair and
+  restores the deployment environment fallback, if present.
+- `PUT /api/v1/admin/advanced-settings/support-recipient` accepts
+  `{"support_recipient":"help@example.com"}`. `DELETE` on the same path removes
+  the saved inbox and restores `CHARGEPILOT_SUPPORT_RECIPIENT`.
+- `GET /api/v1/auth/config` is public and returns only
+  `turnstile_enabled` and `turnstile_site_key`; it exposes no secret.
+
+The browser obtains the public key from the API, not the frontend container's
+runtime configuration. Turnstile validation remains server-side and checks the
+configured frontend hostname and fixed `registration` action.
 
 ### 2.1 PUT /api/v1/auth/password
 

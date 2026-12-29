@@ -50,7 +50,9 @@ The route map and session-aware layout are:
 | `/users` | Invite people by email and manage roles and accounts |
 | `/tenants` | Manage tenants as a Super Admin |
 | `/branding` | Let tenant admins and Super Admins configure workspace light-mode primary and text colors |
-| `/email-delivery` | Let tenant admins configure workspace SMTP overrides and Super Admins configure global SMTP, with a test sent only to the signed-in administrator |
+| `/advanced-settings/email-delivery` | Let tenant admins configure workspace SMTP overrides and Super Admins configure global SMTP and the global support inbox |
+| `/advanced-settings/signup-protection` | Let Super Admins configure Cloudflare Turnstile keys for public account registration |
+| `/email-delivery` | Legacy redirect to Advanced settings / Email delivery |
 | `/agent` | Create device enrollment tokens and install available telemetry agents |
 | `/account` | Redirect to the shared account settings page |
 | `/support` | Send a support request |
@@ -68,7 +70,8 @@ The authenticated rail is grouped by the operator's job:
 | Fleet | Check device health and operate the enrolled fleet | `/`, `/endpoints`, `/devices` |
 | Automation | Define targeting and battery behavior, deploy code or collectors, and inspect outcomes | `/mappings`, `/smart-groups`, `/scripts`, `/sensor-scripts`, `/events` |
 | Connectivity | Enroll and maintain the site-side path to local devices | `/connectors` |
-| Workspace | Enroll endpoints, manage tenant membership, and configure workspace appearance and email delivery | `/agent`, `/users`, `/tenants`, `/branding`, `/email-delivery` |
+| Workspace | Enroll endpoints, manage tenant membership, and configure workspace appearance | `/agent`, `/users`, `/tenants`, `/branding` |
+| Advanced settings | Configure shared email delivery and public sign-up protection | `/advanced-settings/email-delivery`, `/advanced-settings/signup-protection` |
 | Account | Manage personal settings or get help | `/profile`, `/support` |
 
 Keep the group name and route context visible in the responsive authenticated
@@ -88,6 +91,7 @@ than by implementation layer:
 | Review what automation did | Automation | Activity and run history; link back to the target and the relevant definition |
 | Connect ChargePilot to a site or device network | Connectivity | Connector enrollment and connection health; do not expose LAN credentials in the browser |
 | Enroll devices or manage workspace access | Workspace | Agent setup, invitations, and tenant administration; retain role and tenant boundaries |
+| Change installation-wide service integrations or public account safeguards | Advanced settings | Email delivery, support inbox routing, and sign-up protection; retain Super Admin authorization and keep deployment-critical values out of the browser |
 | Change an individual operator's preferences or request help | Account | Profile and support; keep these available without mixing them into fleet operations |
 
 Give each capability one canonical route. Reuse a current section when the

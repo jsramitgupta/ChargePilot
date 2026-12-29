@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.authorization import get_authenticated_user
-from app.core.config import settings
 from app.core.database import get_db
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.services.smtp_configuration import resolve_smtp_configuration
+from app.services.system_configuration import resolve_support_recipient
 from app.services.support_email import send_support_email
 
 router = APIRouter(prefix="/support", tags=["support"])
@@ -58,16 +58,17 @@ def get_support_configuration(
 ):
     try:
         smtp = resolve_smtp_configuration(db, user.tenant_id)
+        recipient, _ = resolve_support_recipient(db)
     except RuntimeError:
-        logger.exception("Stored SMTP settings could not be decrypted.")
+        logger.exception("Stored support email settings could not be resolved.")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Stored SMTP settings are unavailable. Verify the configured encryption key.",
+            detail="Stored support email settings are unavailable. Verify the configured settings.",
         ) from None
     response.headers["Cache-Control"] = "private, no-store"
     return {
         "configured": smtp is not None,
-        "recipient": settings.support_recipient,
+        "recipient": recipient,
     }
 
 
@@ -80,11 +81,12 @@ async def create_support_email(
 ):
     try:
         smtp = resolve_smtp_configuration(db, user.tenant_id)
+        recipient, _ = resolve_support_recipient(db)
     except RuntimeError:
-        logger.exception("Stored SMTP settings could not be decrypted.")
+        logger.exception("Stored support email settings could not be resolved.")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Stored SMTP settings are unavailable. Verify the configured encryption key.",
+            detail="Stored support email settings are unavailable. Verify the configured settings.",
         ) from None
     if smtp is None:
         raise HTTPException(
@@ -96,7 +98,7 @@ async def create_support_email(
         await run_in_threadpool(
             send_support_email,
             smtp=smtp,
-            recipient=settings.support_recipient,
+            recipient=recipient,
             reply_email=payload.reply_email,
             subject=payload.subject,
             body=payload.body,

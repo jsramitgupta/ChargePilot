@@ -53,6 +53,9 @@ vi.mock('../features/account/BrandingPage', () => ({
 vi.mock('../features/account/EmailDeliveryPage', () => ({
   EmailDeliveryPage: () => <h1>Email delivery page</h1>,
 }))
+vi.mock('../features/settings/TurnstileSettingsPage', () => ({
+  TurnstileSettingsPage: () => <h1>Sign-up protection page</h1>,
+}))
 vi.mock('../features/account/AgentSetupPage', () => ({
   AgentSetupPage: () => <h1>Device setup page</h1>,
 }))
@@ -136,15 +139,20 @@ describe('application routes and shell', () => {
     ['/users', 'People & invites page', 'People & invites'],
     ['/tenants', 'Tenants page', 'Tenants'],
     ['/branding', 'Branding page', 'Branding'],
+    ['/advanced-settings/email-delivery', 'Email delivery page', 'Email delivery'],
     ['/email-delivery', 'Email delivery page', 'Email delivery'],
+    ['/advanced-settings/signup-protection', 'Sign-up protection page', 'Sign-up protection'],
     ['/agent', 'Device setup page', 'Set up a device'],
     ['/support', 'Support page', 'Contact support'],
   ])('renders %s through its registered route', async (path, heading, navigationLabel) => {
     renderAtPath(path)
 
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
-    if (path !== '/support') {
+    if (path === '/profile') {
       expect(screen.getByRole('link', { name: navigationLabel })).toHaveAttribute('aria-current', 'page')
+    } else if (path !== '/support') {
+      const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
+      expect(within(navigation).getByRole('link', { name: navigationLabel })).toHaveAttribute('aria-current', 'page')
     }
   })
 
@@ -159,7 +167,7 @@ describe('application routes and shell', () => {
     renderAtPath('/mappings')
 
     const navigation = await screen.findByRole('navigation', { name: 'Main navigation' })
-    for (const group of ['Fleet', 'Automation', 'Connectivity', 'Workspace']) {
+    for (const group of ['Fleet', 'Automation', 'Connectivity', 'Workspace', 'Advanced settings']) {
       expect(within(navigation).getByRole('heading', { level: 2, name: group })).toBeInTheDocument()
     }
     expect(screen.getByRole('link', { name: 'Battery rules' })).toHaveAttribute('aria-current', 'page')
@@ -185,6 +193,7 @@ describe('application routes and shell', () => {
     const firstRender = renderAtPath('/')
     expect(await screen.findByRole('link', { name: 'Tenants' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Email delivery' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign-up protection' })).toBeInTheDocument()
 
     firstRender.unmount()
     queryClient.clear()
@@ -194,6 +203,7 @@ describe('application routes and shell', () => {
     expect(screen.queryByRole('link', { name: 'Tenants' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Branding' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Email delivery' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign-up protection' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sensor Scripts' })).not.toBeInTheDocument()
   })
 

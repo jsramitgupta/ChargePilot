@@ -148,8 +148,9 @@ mount a 64 MiB `emptyDir` at `/tmp`.
 
 All four application Deployments set `CHARGEPILOT_ENVIRONMENT=production`.
 The API and worker Deployments also set secure session cookies. The frontend
-has the public API and frontend origins wired in its Deployment and reads the
-Turnstile site key from the runtime Secret when present.
+has the public API and frontend origins wired in its Deployment. It fetches the
+public Turnstile site key from the API; no Turnstile key is injected into the
+frontend container.
 
 ### PostgreSQL
 
@@ -217,10 +218,11 @@ CHARGEPILOT_TELEMETRY_DEAD_LETTER_TOPIC
 CHARGEPILOT_TELEMETRY_KAFKA_TOPIC
 ```
 
-The API and worker Deployments load this Secret with `envFrom`. Optional
-Turnstile keys were not present in this local Secret. For the canonical
-value-generation and Secret-creation procedure, follow the first-deployment
-section in [the deployment guide](../../.github/instructions/DEPLOYMENT.md);
+The API and worker Deployments load this Secret with `envFrom`. Turnstile and
+support-inbox environment values are optional fallbacks; Super Admins can
+configure these in Advanced settings after the initial sign-in. For the
+canonical value-generation and Secret-creation procedure, follow the
+first-deployment section in [the deployment guide](../../.github/instructions/DEPLOYMENT.md);
 never use placeholder credentials or copy a Secret from another environment.
 
 ### `chargepilot-smtp` Secret

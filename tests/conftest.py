@@ -89,7 +89,7 @@ def register_standard_user(client, username: str, password: str):
 
 @pytest.fixture(autouse=True)
 def reset_database(monkeypatch):
-    async def accept_test_challenge(_token, _request=None):
+    async def accept_test_challenge(_token, _db=None):
         return None
 
     def capture_verification_email(*, smtp, recipient: str, username: str, verification_url: str):

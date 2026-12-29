@@ -105,6 +105,7 @@ CHARGEPILOT_TELEMETRY_AUTOMATION_ENABLED_PLATFORMS=windows,macos,android,ios
 CHARGEPILOT_API_URL=https://api.example.com
 CHARGEPILOT_FRONTEND_URL=https://app.example.com
 CHARGEPILOT_AGENT_RELEASE_GITHUB_TOKEN=<repository-contents-read-token>
+# Optional Turnstile fallback; Super Admins can manage these in Advanced settings.
 CHARGEPILOT_TURNSTILE_SITE_KEY=<public-turnstile-site-key>
 CHARGEPILOT_TURNSTILE_SECRET_KEY=<private-turnstile-secret-key>
 CHARGEPILOT_SESSION_COOKIE_SECURE=true
@@ -113,7 +114,16 @@ CHARGEPILOT_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
 CHARGEPILOT_TELEMETRY_KAFKA_TOPIC=chargepilot.telemetry.v1
 CHARGEPILOT_TELEMETRY_DEAD_LETTER_TOPIC=chargepilot.telemetry.dlq.v1
 CHARGEPILOT_TELEMETRY_CONSUMER_GROUP=chargepilot-automation-v1
+CHARGEPILOT_SUPPORT_RECIPIENT=chargepilot.support@endusercompute.in
 ```
+
+SMTP, the support inbox, and Cloudflare Turnstile are application-level
+settings available in the authenticated **Advanced settings** section.
+Super Admin changes are stored in the database and override their environment
+fallbacks. Keep the database, encryption key, bootstrap credentials, public
+origins, session-cookie policy, Kafka configuration, GitHub release token, and
+telemetry safety/freshness policies deployment-managed; changing those can
+affect service availability or weaken security/business rules.
 
 The application defaults enable enrollment, telemetry, and automation for
 Windows, macOS, Android, and iOS. Set
@@ -160,15 +170,17 @@ binaries are intentionally public; source archives are not served. Do not use
 a token with write access.
 
 Public tenant and standard-user signup require Cloudflare Turnstile. Create a
-Turnstile widget for the frontend hostname, configure its site key and secret
-as `CHARGEPILOT_TURNSTILE_SITE_KEY` and
-`CHARGEPILOT_TURNSTILE_SECRET_KEY`, and keep the secret only in the backend
-environment/secret store. The public site key is injected into
-`runtime-config.js`; the API validates each single-use token with Cloudflare,
-checking both the configured frontend hostname and the `registration` action.
-Registration returns HTTP 503 when the production keys or frontend origin are
-not configured, rather than accepting an unverified signup. Local development
-also requires a Turnstile widget configured for its frontend hostname.
+Turnstile widget for the frontend hostname, then use **Advanced settings** >
+**Sign-up protection** as a Super Admin to save its public site key and secret.
+The secret is encrypted with `CHARGEPILOT_ENCRYPTION_KEY`; it is never returned
+by the API. Alternatively, keep a complete pair in the API environment or
+secret store as a fallback. The frontend fetches only the public key from
+`GET /api/v1/auth/config`; the API validates each single-use token with
+Cloudflare, checking both the configured frontend hostname and the
+`registration` action. Registration returns HTTP 503 when the effective keys
+or frontend origin are not configured, rather than accepting an unverified
+signup. Local development also requires a Turnstile widget configured for its
+frontend hostname.
 
 The API rejects browser state-changing requests that include an `Origin`
 different from `CHARGEPILOT_FRONTEND_URL`. Preserve this exact frontend origin
@@ -216,8 +228,9 @@ Configure the reverse proxy to route the frontend hostname to `5173` and JSON
 API calls, authenticated downloads, the public agent installer/binary proxy,
 and connector enrollment APIs to `8000`. React is the only browser UI;
 legacy page GETs redirect to the configured frontend origin. The frontend
-receives only public runtime configuration, including the Turnstile site key;
-keep private Turnstile and other server secrets in the API environment.
+receives only public origin settings through its runtime configuration. It
+fetches the Turnstile site key from the API; keep private Turnstile and other
+server secrets out of the frontend environment.
 Set the public origins in `.env`; the
 frontend configuration is injected when the container starts, so changing
 these values does not require rebuilding the image:
@@ -613,8 +626,11 @@ authenticated Gmail address or a verified Gmail send-as alias. You can use
 `chargepilot.support@endusercompute.in` as the sender if that address is
 configured as the authenticated mailbox or an authorized send-as alias.
 Support requests are sent to `CHARGEPILOT_SUPPORT_RECIPIENT`, which defaults
-to `chargepilot.support@endusercompute.in`. To route them elsewhere, add
-`CHARGEPILOT_SUPPORT_RECIPIENT=your-support-inbox@example.com` to the
+to `chargepilot.support@endusercompute.in`. A Super Admin can set a saved
+support inbox in **Advanced settings** > **Email delivery**; it takes
+precedence over the environment fallback. To set the fallback during initial
+provisioning or recovery, include
+`CHARGEPILOT_SUPPORT_RECIPIENT=your-support-inbox@example.com` in the
 `chargepilot-smtp` Secret values.
 
 Run this on the k3s control-plane host:
@@ -649,11 +665,13 @@ SH
 
 For another SMTP provider, change the host, port, and TLS values to match its
 documented configuration. If signup remains unavailable after the API
-rollout, verify that `chargepilot-runtime` still contains both
-`CHARGEPILOT_TURNSTILE_SITE_KEY` and `CHARGEPILOT_TURNSTILE_SECRET_KEY`, and
-that its `CHARGEPILOT_FRONTEND_URL` is the exact public frontend origin. Check
-API logs for mail-delivery errors without printing Secret contents. Never
-include SMTP credentials in shell history, manifests, or support output.
+rollout, confirm the saved Turnstile pair in **Advanced settings** or verify
+that `chargepilot-runtime` contains both
+`CHARGEPILOT_TURNSTILE_SITE_KEY` and `CHARGEPILOT_TURNSTILE_SECRET_KEY` as a
+fallback, and that `CHARGEPILOT_FRONTEND_URL` is the exact public frontend
+origin. Check API logs for mail-delivery errors without printing Secret
+contents. Never include SMTP credentials in shell history, manifests, or
+support output.
 To list runtime Secret key names without showing their values:
 
 ```bash

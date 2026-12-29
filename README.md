@@ -360,8 +360,11 @@ the React application on port `5173`. Compose runs the outbox relay and
 automation worker from the API image. `CHARGEPILOT_API_URL` and
 `CHARGEPILOT_FRONTEND_URL` are read by the frontend container at startup and
 injected into its runtime configuration; changing them does not require
-rebuilding the image. Only the public Turnstile site key is exposed to the
-frontend; the private key remains in the API environment.
+rebuilding the image. The frontend fetches the public Turnstile site key from
+the API's public auth-configuration endpoint; the private key remains
+server-side. Super Admins can manage Turnstile keys and the global support
+inbox under Advanced settings, with deployment environment values retained as
+fallbacks.
 Use browser-accessible public URLs, not Docker service names. For example:
 
 ```dotenv

@@ -27,6 +27,7 @@ from app.models.tenant import Tenant
 from app.models.tenant_invite import TenantInvite
 from app.models.user import User
 from app.services.smtp_configuration import resolve_smtp_configuration
+from app.services.system_configuration import resolve_turnstile_configuration
 from app.services.support_email import build_verification_url, send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -152,15 +153,24 @@ class ProfileUpdateRequest(BaseModel):
         return value
 
 
-async def verify_registration_challenge(token: str) -> None:
-    secret = settings.turnstile_secret_key.get_secret_value()
+async def verify_registration_challenge(token: str, db: Session) -> None:
+    try:
+        turnstile = resolve_turnstile_configuration(db)
+    except RuntimeError:
+        logger.exception("Stored Turnstile settings could not be decrypted.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Human verification is temporarily unavailable. Please try again.",
+        ) from None
+
     expected_hostname = urlsplit(settings.frontend_url).hostname
-    if not settings.turnstile_site_key or not secret or not expected_hostname:
+    if not turnstile.configured or turnstile.secret_key is None or not expected_hostname:
         logger.error("Account registration is disabled because Turnstile is not fully configured.")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Account registration is temporarily unavailable.",
         )
+    secret = turnstile.secret_key.get_secret_value()
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
@@ -187,6 +197,27 @@ async def verify_registration_challenge(token: str) -> None:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Human verification failed. Please complete the challenge again.",
         )
+
+
+@router.get("/config")
+def get_auth_configuration(
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    try:
+        turnstile = resolve_turnstile_configuration(db)
+    except RuntimeError:
+        logger.exception("Stored Turnstile settings could not be decrypted.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Human verification is temporarily unavailable. Please try again.",
+        ) from None
+    enabled = turnstile.configured
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "turnstile_enabled": enabled,
+        "turnstile_site_key": turnstile.site_key if enabled else "",
+    }
 
 
 def _user_payload(user: User, tenant: Tenant | None) -> dict[str, object]:
@@ -289,7 +320,7 @@ async def register(
             status_code=status.HTTP_409_CONFLICT,
             detail="Sign out before creating another account.",
         )
-    await verify_registration_challenge(payload.turnstile_token)
+    await verify_registration_challenge(payload.turnstile_token, db)
     if not settings.frontend_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -540,7 +571,7 @@ async def resend_verification(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    await verify_registration_challenge(payload.turnstile_token)
+    await verify_registration_challenge(payload.turnstile_token, db)
     if not settings.frontend_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

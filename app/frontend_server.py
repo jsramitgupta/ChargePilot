@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 class FrontendSettings:
     api_url = os.getenv("CHARGEPILOT_API_URL", "")
     frontend_url = os.getenv("CHARGEPILOT_FRONTEND_URL", "")
-    turnstile_site_key = os.getenv("CHARGEPILOT_TURNSTILE_SITE_KEY", "")
     environment = os.getenv("CHARGEPILOT_ENVIRONMENT", "production")
 
 
@@ -81,7 +80,6 @@ class FrontendRequestHandler(SimpleHTTPRequestHandler):
         config = {
             "apiBaseUrl": settings.api_url.rstrip("/"),
             "frontendUrl": settings.frontend_url.rstrip("/"),
-            "turnstileSiteKey": settings.turnstile_site_key,
         }
         payload = (
             "window.CHARGEPILOT_CONFIG = "

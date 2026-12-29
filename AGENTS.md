@@ -1,5 +1,10 @@
 # Repository agent instructions
 
+For every development task, first read and follow the mandatory
+[ChargePilot Development skill](.github/skills/chargepilot-development/SKILL.md),
+then apply the relevant focused skill when the task involves frontend design,
+documentation, or k3s validation.
+
 Read [Copilot's repository-wide instructions](.github/copilot-instructions.md)
 and the [project reference index](.github/instructions/README.md) before
 changing code or product documentation. Then read

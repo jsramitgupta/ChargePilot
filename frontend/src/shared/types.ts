@@ -207,6 +207,23 @@ export type SmtpSettings = {
   smtp_use_ssl: boolean
 }
 
+export type AdvancedSystemSettings = {
+  turnstile: {
+    configuration_saved: boolean
+    configured: boolean
+    secret_configured: boolean
+    site_key: string
+    source: 'database' | 'environment' | 'none'
+  }
+  support_recipient: string
+  support_recipient_source: 'database' | 'environment'
+}
+
+export type PublicAuthConfiguration = {
+  turnstile_enabled: boolean
+  turnstile_site_key: string
+}
+
 export type RemoteScriptRunStatus =
   | 'queued'
   | 'claimed'
