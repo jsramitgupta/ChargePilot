@@ -92,12 +92,13 @@ def reset_database(monkeypatch):
     async def accept_test_challenge(_token, _request=None):
         return None
 
-    def capture_verification_email(*, recipient: str, username: str, verification_url: str):
+    def capture_verification_email(*, smtp, recipient: str, username: str, verification_url: str):
         token = parse_qs(urlsplit(verification_url).query)["token"][0]
         TEST_EMAIL_VERIFICATION_TOKENS[recipient] = token
 
     def capture_account_invitation_email(
         *,
+        smtp,
         recipient: str,
         username: str,
         role: str,

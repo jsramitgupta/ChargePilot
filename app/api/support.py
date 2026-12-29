@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.services.smtp_configuration import resolve_smtp_configuration
 from app.services.support_email import send_support_email
 
 router = APIRouter(prefix="/support", tags=["support"])
@@ -50,9 +51,22 @@ class SupportEmailRequest(BaseModel):
 
 
 @router.get("/config")
-def get_support_configuration(_: User = Depends(get_authenticated_user)):
+def get_support_configuration(
+    response: Response,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        smtp = resolve_smtp_configuration(db, user.tenant_id)
+    except RuntimeError:
+        logger.exception("Stored SMTP settings could not be decrypted.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stored SMTP settings are unavailable. Verify the configured encryption key.",
+        ) from None
+    response.headers["Cache-Control"] = "private, no-store"
     return {
-        "configured": settings.smtp_configured,
+        "configured": smtp is not None,
         "recipient": settings.support_recipient,
     }
 
@@ -64,7 +78,15 @@ async def create_support_email(
     user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
-    if not settings.smtp_configured:
+    try:
+        smtp = resolve_smtp_configuration(db, user.tenant_id)
+    except RuntimeError:
+        logger.exception("Stored SMTP settings could not be decrypted.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stored SMTP settings are unavailable. Verify the configured encryption key.",
+        ) from None
+    if smtp is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Support email is unavailable because SMTP is not configured.",
@@ -73,6 +95,7 @@ async def create_support_email(
     try:
         await run_in_threadpool(
             send_support_email,
+            smtp=smtp,
             recipient=settings.support_recipient,
             reply_email=payload.reply_email,
             subject=payload.subject,

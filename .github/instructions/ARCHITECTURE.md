@@ -153,7 +153,9 @@ Key runtime modules:
 - `app/core/database.py` — engine and schema creation
 - `app/core/security.py` — security helpers for auth and token handling
 - `app/services/support_email.py` — SMTP delivery for account verification and
-  authenticated support requests
+  authenticated support requests and scoped SMTP test messages
+- `app/services/smtp_configuration.py` — tenant/global/environment SMTP
+  precedence and encrypted-credential resolution
 
 ### 3.3 Data model layer
 
@@ -172,6 +174,8 @@ The model set in `app/models/` includes:
 - `User` — site login and access; public signups remain inactive until email
   verification, while existing and administrator-created users remain active
 - `EmailVerification` — hash-only, expiring single-use registration tokens
+- `SmtpConfiguration` — unique global or tenant-scoped SMTP settings with
+  encrypted passwords
 - `AccountInvitation` — tenant-scoped, hash-only, expiring single-use account setup links
 - `Tenant` and `SystemSetting` — tenant agent-token ownership and installation
   settings

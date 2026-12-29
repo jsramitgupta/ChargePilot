@@ -19,6 +19,7 @@ The root app is served by `app.main` and the main routes are registered as:
 - `/api/v1/mappings`
 - `/api/v1/events`
 - `/api/v1/tenant/branding`
+- `/api/v1/admin/smtp-settings`
 - `/api/v1/smart-groups`
 - `/api/v1/endpoint-sensors` (legacy fixed-sensor agent compatibility)
 - `/api/v1/script-tasks`
@@ -46,9 +47,10 @@ server-side against the configured frontend hostname and the `registration`
 action. Production signup fails closed if Turnstile is not configured.
 Standard-user signup also requires a valid one-time tenant invite. Browser
 mutations reject a supplied `Origin` that does not exactly match the configured
-frontend origin. New accounts require a unique email address and configured
-SMTP delivery. Signup creates a pending account and returns HTTP 202; the user
-must verify a single-use, 30-minute email token before login is allowed.
+frontend origin. New accounts require a unique email address and effective
+SMTP delivery from saved global settings or deployment configuration. Signup
+creates a pending account and returns HTTP 202; the user must verify a
+single-use, 30-minute email token before login is allowed.
 `POST /api/v1/auth/verify-email` activates the account and starts a session.
 `POST /api/v1/auth/resend-verification` requires another Turnstile challenge
 and returns a generic response to avoid disclosing account existence.
@@ -56,7 +58,11 @@ Existing accounts and accounts created by administrators remain verified.
 Signed-in users can contact the configured support inbox using
 `GET /api/v1/support/config` and `POST /api/v1/support/email`. The recipient is
 server-configured; requests cannot select arbitrary recipients. Email delivery
-requires SMTP configuration. Tenant administrators, managers, and Super Admins
+uses the recipient's tenant SMTP override, then saved global SMTP, then
+deployment environment SMTP. Tenant administrators can manage only their own
+workspace settings; only Super Admins can manage global settings. SMTP
+passwords are encrypted using the existing application encryption key and are
+never returned by the API. Tenant administrators, managers, and Super Admins
 can invite managed roles by email. The single-use setup code is stored hashed;
 the invited person sets a password before the account is created.
 
@@ -77,7 +83,8 @@ Tenant creation request:
 Creates a tenant and its first tenant-admin account, sends a verification
 email, and returns HTTP 202 with `{"message":"Check your email for a link to
 verify your account."}`. It does not establish a session until the email is
-verified. SMTP credentials and `CHARGEPILOT_FRONTEND_URL` must be configured.
+verified. Global or deployment SMTP and `CHARGEPILOT_FRONTEND_URL` must be
+configured.
 Standard-user request:
 
 ```json
@@ -121,6 +128,30 @@ the message to `CHARGEPILOT_SUPPORT_RECIPIENT` (default
 session, uses the reply address only as `Reply-To`, limits the subject to one
 line and the body to 5,000 characters, and returns HTTP 202 after SMTP accepts
 the message.
+
+### 2.0.5 SMTP settings
+
+`GET /api/v1/admin/smtp-settings` returns the signed-in administrator's own
+settings and effective source (`tenant`, `global`, `environment`, or `none`).
+Tenant administrators see only whether a global or environment fallback is
+active; global SMTP connection details are not exposed to tenants. Only a
+Super Admin can view or update the global configuration.
+
+`PUT /api/v1/admin/smtp-settings` saves `smtp_host`, `smtp_port`,
+`smtp_username`, `smtp_password`, `smtp_from_email`, `smtp_from_name`,
+`smtp_use_starttls`, and `smtp_use_ssl`. A blank password preserves an existing
+password; the response never includes plaintext or ciphertext. Tenant admins
+cannot choose a tenant ID: their authenticated tenant determines the scope.
+`DELETE` removes the current scope's saved settings and restores fallback
+resolution. `POST /api/v1/admin/smtp-settings/test` sends a message only to the
+authenticated administrator's verified email address.
+
+Tenant settings take precedence for tenant-scoped verification, invitations,
+and support email. Otherwise, saved global settings apply, followed by
+`CHARGEPILOT_SMTP_*` environment settings. Public tenant signup occurs before
+an administrator can save a tenant override, so it requires global or
+environment SMTP. Changing the application encryption key makes stored SMTP
+passwords unreadable; preserve the existing key.
 
 ### 2.1 PUT /api/v1/auth/password
 

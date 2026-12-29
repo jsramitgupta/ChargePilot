@@ -661,6 +661,23 @@ sudo kubectl -n chargepilot get secret chargepilot-runtime \
   -o go-template='{{range $key, $value := .data}}{{$key}}{{"\n"}}{{end}}'
 ```
 
+#### Upgrade for console-managed SMTP settings
+
+Before deploying an application version that includes console-managed SMTP,
+take and verify a PostgreSQL backup. Apply
+`deploy/migrations/20261229_smtp_configurations.sql` using the approved
+database migration procedure before the application rollout; startup
+`create_all()` is not a production schema upgrade procedure. Confirm the
+`smtp_configurations` table exists without selecting or printing any stored
+password values. The application preserves the existing
+`CHARGEPILOT_ENCRYPTION_KEY`; changing it makes saved SMTP passwords
+undecryptable. To roll back the schema, first remove the new feature from the
+application rollout and confirm no saved SMTP configuration is needed, then
+apply `deploy/migrations/20261229_smtp_configurations_rollback.sql`. That
+rollback drops all saved global and tenant SMTP settings. Keep the existing
+`chargepilot-smtp` environment Secret as the fallback during the upgrade and
+rollback.
+
 For subsequent `main` commits, the successful image publish updates the
 kustomization, which ArgoCD syncs automatically. Watch the GitHub Actions
 summary for the immutable tag and digest, and ArgoCD for sync/health status.

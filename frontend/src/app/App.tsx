@@ -38,6 +38,8 @@ import { AgentSetupPage } from '../features/account/AgentSetupPage'
 
 import { BrandingPage } from '../features/account/BrandingPage'
 
+import { EmailDeliveryPage } from '../features/account/EmailDeliveryPage'
+
 import { SupportPage } from '../features/support/SupportPage'
 
 import { useSession } from '../shared/hooks'
@@ -66,6 +68,7 @@ const routeContext: Record<string, { group: string; label: string }> = {
   '/users': { group: 'Workspace', label: 'People & invites' },
   '/tenants': { group: 'Workspace', label: 'Tenants' },
   '/branding': { group: 'Workspace', label: 'Branding' },
+  '/email-delivery': { group: 'Workspace', label: 'Email delivery' },
   '/profile': { group: 'Account', label: 'Account settings' },
   '/support': { group: 'Account', label: 'Contact support' },
 }
@@ -94,6 +97,7 @@ export function App() {
             <Route path="/users" element={<UsersPage />} />
             <Route path="/tenants" element={<TenantsPage />} />
             <Route path="/branding" element={<BrandingPage />} />
+            <Route path="/email-delivery" element={<EmailDeliveryPage />} />
             <Route path="/agent" element={<AgentSetupPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -196,6 +200,7 @@ function AppShell({ user }: { user: User }) {
         ...(isWorkspaceManager ? [{ to: '/users', label: 'People & invites', icon: Users }] : []),
         ...(user.role === 'super_admin' ? [{ to: '/tenants', label: 'Tenants', icon: Building2 }] : []),
         ...(canManageBranding ? [{ to: '/branding', label: 'Branding', icon: Palette }] : []),
+        ...(canManageBranding ? [{ to: '/email-delivery', label: 'Email delivery', icon: Mail }] : []),
       ],
     },
   ]

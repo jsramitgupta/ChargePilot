@@ -43,14 +43,13 @@ def test_authenticated_user_can_send_support_email(monkeypatch):
     assert response.status_code == 202
     assert response.json()["message"] == "Your message has been sent to ChargePilot support."
     assert response.headers["Cache-Control"] == "no-store"
-    assert sent == {
-        "recipient": settings.support_recipient,
-        "reply_email": "person@example.test",
-        "subject": "Device setup question",
-        "body": "I need help finishing the device setup.",
-        "username": settings.admin_username,
-        "tenant_name": None,
-    }
+    assert sent["recipient"] == settings.support_recipient
+    assert sent["reply_email"] == "person@example.test"
+    assert sent["subject"] == "Device setup question"
+    assert sent["body"] == "I need help finishing the device setup."
+    assert sent["username"] == settings.admin_username
+    assert sent["tenant_name"] is None
+    assert sent["smtp"].source == "environment"
 
 
 def test_support_email_is_unavailable_when_smtp_is_not_configured(monkeypatch):

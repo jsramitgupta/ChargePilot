@@ -109,6 +109,57 @@ To return to ChargePilot's shared colors, select **Use ChargePilot defaults**.
 The change applies to the workspace the next time its users load the console.`,
   },
   {
+title: "Configure email delivery",
+slug: "configure-email-delivery",
+summary:
+  "Manage the SMTP server used for verification messages, invitations, and support requests.",
+audience: "tenant_admin",
+section: "Your account",
+sortOrder: 27,
+readingMinutes: 4,
+body: `## Who can manage email delivery
+
+Tenant administrators can set an SMTP override for their own workspace.
+Super Admins can configure the global SMTP settings used by tenants without an
+override. Managers and standard users cannot change these settings.
+
+## Configure a workspace mail server
+
+1. Open **Email delivery** in the **Workspace** section of the ChargePilot
+   console.
+2. Enter the **SMTP host**, **Port**, and **SMTP username** provided by your
+   email provider.
+3. Enter the SMTP password. A saved password is never shown again; leave this
+   field blank when updating settings to keep the current password.
+4. Enter the **Sender email** and **Sender name** that your provider allows.
+5. Choose **Connection security** to match the provider's instructions.
+6. Select **Save SMTP settings**.
+7. Select **Send test to my account** to verify delivery. The test goes only
+   to your verified ChargePilot account email.
+
+Saved passwords are encrypted using the application's existing encryption
+key. Never share them in a support request or change that key after saving.
+
+## Understand which server sends mail
+
+For workspace mail, ChargePilot uses this order: the workspace SMTP override,
+the Super Admin's global SMTP settings, then SMTP settings supplied by the
+service deployment. The page shows which source is active. Workspace admins
+can see whether a fallback is active but cannot view global server details.
+
+New tenant registration happens before a workspace admin can configure an
+override, so the service must have global or deployment SMTP configured.
+Support messages still go to the support inbox configured by the service
+operator; changing the SMTP server does not change that destination.
+
+## Remove a workspace override
+
+Select **Remove saved settings** to remove only this workspace's SMTP
+configuration. Mail delivery then falls back to the global or deployment
+configuration. Contact the service operator if email delivery remains
+unavailable.`,
+  },
+  {
     title: "Invite people to your tenant",
     slug: "invite-people",
     summary:

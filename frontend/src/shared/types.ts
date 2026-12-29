@@ -4,6 +4,7 @@ export type User = {
   id: string
   username: string
   email?: string | null
+  email_verified?: boolean
   role: string
   tenant_id?: string | null
   is_admin: boolean
@@ -188,6 +189,22 @@ export type TenantBranding = {
   tenant_name: string
   light_mode_primary_color: string | null
   light_mode_text_color: string | null
+}
+
+export type SmtpSettings = {
+  scope: 'global' | 'tenant'
+  configuration_saved: boolean
+  password_configured: boolean
+  effective_configured: boolean
+  effective_source: 'tenant' | 'global' | 'environment' | 'none'
+  support_recipient: string
+  smtp_host: string
+  smtp_port: number
+  smtp_username: string
+  smtp_from_email: string
+  smtp_from_name: string
+  smtp_use_starttls: boolean
+  smtp_use_ssl: boolean
 }
 
 export type RemoteScriptRunStatus =

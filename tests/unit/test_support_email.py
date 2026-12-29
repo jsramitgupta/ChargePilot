@@ -2,8 +2,21 @@ from email.message import EmailMessage
 
 from pydantic import SecretStr
 
-from app.core.config import settings
 from app.services import support_email
+from app.services.smtp_configuration import SmtpTransport
+
+
+SMTP = SmtpTransport(
+    host="smtp.example.test",
+    port=587,
+    username="mailer@example.test",
+    password=SecretStr("secret-password"),
+    from_email="mailer@example.test",
+    from_name="Test ChargePilot",
+    use_starttls=True,
+    use_ssl=False,
+    source="tenant",
+)
 
 
 def test_build_verification_url_encodes_token():
@@ -37,17 +50,10 @@ def test_send_verification_email_uses_starttls_and_configured_sender(monkeypatch
         def send_message(self, message: EmailMessage):
             calls.append(("send", message))
 
-    monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
-    monkeypatch.setattr(settings, "smtp_port", 587)
-    monkeypatch.setattr(settings, "smtp_username", "mailer@example.test")
-    monkeypatch.setattr(settings, "smtp_password", SecretStr("secret-password"))
-    monkeypatch.setattr(settings, "smtp_from_email", "mailer@example.test")
-    monkeypatch.setattr(settings, "smtp_from_name", "Test ChargePilot")
-    monkeypatch.setattr(settings, "smtp_use_starttls", True)
-    monkeypatch.setattr(settings, "smtp_use_ssl", False)
     monkeypatch.setattr(support_email.smtplib, "SMTP", FakeSMTP)
 
     support_email.send_verification_email(
+        smtp=SMTP,
         recipient="new-user@example.test",
         username="new-user",
         verification_url="https://app.example.test/verify-email?token=secret-token",
@@ -64,21 +70,6 @@ def test_send_verification_email_uses_starttls_and_configured_sender(monkeypatch
     assert sent_message["From"] == "Test ChargePilot <mailer@example.test>"
     assert sent_message["To"] == "new-user@example.test"
     assert "https://app.example.test/verify-email?token=secret-token" in sent_message.get_content()
-
-
-def test_send_verification_email_rejects_missing_smtp_configuration(monkeypatch):
-    monkeypatch.setattr(settings, "smtp_host", "")
-
-    try:
-        support_email.send_verification_email(
-            recipient="new-user@example.test",
-            username="new-user",
-            verification_url="https://app.example.test/verify-email?token=secret-token",
-        )
-    except RuntimeError as error:
-        assert "SMTP is not configured" in str(error)
-    else:
-        raise AssertionError("Expected missing SMTP configuration to be rejected.")
 
 
 def test_send_support_email_uses_fixed_recipient_and_reply_to(monkeypatch):
@@ -106,15 +97,10 @@ def test_send_support_email_uses_fixed_recipient_and_reply_to(monkeypatch):
         def send_message(self, message):
             sent.append(message)
 
-    monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
-    monkeypatch.setattr(settings, "smtp_username", "mailer@example.test")
-    monkeypatch.setattr(settings, "smtp_password", SecretStr("secret-password"))
-    monkeypatch.setattr(settings, "smtp_from_email", "mailer@example.test")
-    monkeypatch.setattr(settings, "smtp_use_starttls", True)
-    monkeypatch.setattr(settings, "smtp_use_ssl", False)
     monkeypatch.setattr(support_email.smtplib, "SMTP", FakeSMTP)
 
     support_email.send_support_email(
+        smtp=SMTP,
         recipient="support@example.test",
         reply_email="person@example.test",
         subject="Setup question",

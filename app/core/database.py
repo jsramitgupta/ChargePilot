@@ -22,6 +22,7 @@ from app.models.telemetry import BatteryReading  # noqa: F401,E402
 from app.models.tenant import Tenant  # noqa: F401,E402
 from app.models.user import User  # noqa: F401,E402
 from app.models.system_setting import SystemSetting  # noqa: F401,E402
+from app.models.smtp_configuration import SmtpConfiguration  # noqa: F401,E402
 from app.models.connector import SiteConnector, DeviceCommand  # noqa: F401,E402
 from app.models.messaging import TelemetryAutomationCursor, TelemetryOutbox  # noqa: F401,E402
 from app.models.tenant_invite import TenantInvite  # noqa: F401,E402

@@ -26,6 +26,7 @@ from app.models.email_verification import EmailVerification
 from app.models.tenant import Tenant
 from app.models.tenant_invite import TenantInvite
 from app.models.user import User
+from app.services.smtp_configuration import resolve_smtp_configuration
 from app.services.support_email import build_verification_url, send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -193,6 +194,7 @@ def _user_payload(user: User, tenant: Tenant | None) -> dict[str, object]:
         "id": user.id,
         "username": user.username,
         "email": user.email,
+        "email_verified": bool(user.email_verified),
         "role": user.role,
         "tenant_id": user.tenant_id,
         "is_admin": bool(user.is_admin),
@@ -219,20 +221,29 @@ def _create_email_verification(db: Session, user: User, now: datetime) -> str:
     return token
 
 
-async def _send_verification(user: User, token: str) -> None:
-    if not settings.smtp_configured or not settings.frontend_url:
-        logger.error("Account verification email is unavailable because SMTP is not configured.")
+async def _send_verification(user: User, token: str, db: Session) -> None:
+    if not settings.frontend_url:
+        logger.error("Account verification email is unavailable because the frontend URL is not configured.")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Account registration is temporarily unavailable because email delivery is not configured.",
+            detail="Account registration is temporarily unavailable because email delivery is not fully configured.",
         )
     try:
+        smtp = resolve_smtp_configuration(db, user.tenant_id)
+        if smtp is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Account registration is temporarily unavailable because email delivery is not configured.",
+            )
         await run_in_threadpool(
             send_verification_email,
+            smtp=smtp,
             recipient=user.email or "",
             username=user.username,
             verification_url=build_verification_url(settings.frontend_url, token),
         )
+    except HTTPException:
+        raise
     except (OSError, smtplib.SMTPException, RuntimeError):
         logger.exception("Account verification email delivery failed.")
         raise HTTPException(
@@ -279,7 +290,7 @@ async def register(
             detail="Sign out before creating another account.",
         )
     await verify_registration_challenge(payload.turnstile_token)
-    if not settings.smtp_configured or not settings.frontend_url:
+    if not settings.frontend_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Account registration is temporarily unavailable because email delivery is not fully configured.",
@@ -331,6 +342,22 @@ async def register(
         db.flush()
         role = "tenant_admin"
 
+    try:
+        smtp = resolve_smtp_configuration(db, tenant.id)
+    except RuntimeError:
+        logger.exception("Stored SMTP settings could not be decrypted.")
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Account registration is temporarily unavailable because stored email settings are unavailable.",
+        ) from None
+    if smtp is None:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Account registration is temporarily unavailable because email delivery is not configured.",
+        )
+
     user = User(
         username=username,
         email=payload.email,
@@ -361,7 +388,7 @@ async def register(
     db.refresh(user)
     db.refresh(tenant)
     response.headers["Cache-Control"] = "no-store"
-    await _send_verification(user, verification_token)
+    await _send_verification(user, verification_token, db)
     return {"message": "Check your email for a link to verify your account."}
 
 
@@ -514,7 +541,7 @@ async def resend_verification(
     db: Session = Depends(get_db),
 ):
     await verify_registration_challenge(payload.turnstile_token)
-    if not settings.smtp_configured or not settings.frontend_url:
+    if not settings.frontend_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Email delivery is temporarily unavailable.",
@@ -522,10 +549,23 @@ async def resend_verification(
     response.headers["Cache-Control"] = "no-store"
     user = db.query(User).filter(User.email == payload.email, User.email_verified.is_(False)).first()
     if user is not None:
+        try:
+            smtp = resolve_smtp_configuration(db, user.tenant_id)
+        except RuntimeError:
+            logger.exception("Stored SMTP settings could not be decrypted.")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Email delivery is temporarily unavailable.",
+            ) from None
+        if smtp is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Email delivery is temporarily unavailable.",
+            )
         now = datetime.now(UTC)
         token = _create_email_verification(db, user, now)
         db.commit()
-        await _send_verification(user, token)
+        await _send_verification(user, token, db)
     return {"message": "If the account needs verification, a new email has been sent."}
 
 

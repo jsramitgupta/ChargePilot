@@ -29,6 +29,7 @@ from app.models.system_setting import SystemSetting
 from app.models.tenant import Tenant
 from app.models.tenant_invite import TenantInvite
 from app.models.user import User
+from app.services.smtp_configuration import resolve_smtp_configuration
 from app.services.support_email import build_account_invitation_url, send_account_invitation_email
 
 router = APIRouter(prefix="/admin", tags=["administration"])
@@ -291,18 +292,30 @@ async def create_account_invitation(
     db: Session = Depends(get_db),
 ):
     _require_user_admin(user)
-    if not settings.smtp_configured or not settings.frontend_url:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Email invitations are unavailable because email delivery is not configured.",
-        )
-
     if is_super_admin_user(user):
         tenant = db.query(Tenant).filter(Tenant.id == payload.tenant_id).first() if payload.tenant_id else None
     else:
         tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).first()
     if tenant is None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Select a valid tenant.")
+    if not settings.frontend_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email invitations are unavailable because the frontend URL is not configured.",
+        )
+    try:
+        smtp = resolve_smtp_configuration(db, tenant.id)
+    except RuntimeError:
+        logger.exception("Stored SMTP settings could not be decrypted.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email invitations are unavailable because stored email settings could not be loaded.",
+        ) from None
+    if smtp is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email invitations are unavailable because email delivery is not configured.",
+        )
 
     if db.query(User.id).filter(User.username == payload.username).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="That username is already in use.")
@@ -354,6 +367,7 @@ async def create_account_invitation(
     try:
         await run_in_threadpool(
             send_account_invitation_email,
+            smtp=smtp,
             recipient=invitation.email,
             username=invitation.username,
             role=invitation.role,

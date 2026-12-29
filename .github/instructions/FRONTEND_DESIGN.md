@@ -50,6 +50,7 @@ The route map and session-aware layout are:
 | `/users` | Invite people by email and manage roles and accounts |
 | `/tenants` | Manage tenants as a Super Admin |
 | `/branding` | Let tenant admins and Super Admins configure workspace light-mode primary and text colors |
+| `/email-delivery` | Let tenant admins configure workspace SMTP overrides and Super Admins configure global SMTP, with a test sent only to the signed-in administrator |
 | `/agent` | Create device enrollment tokens and install available telemetry agents |
 | `/account` | Redirect to the shared account settings page |
 | `/support` | Send a support request |
@@ -67,7 +68,7 @@ The authenticated rail is grouped by the operator's job:
 | Fleet | Check device health and operate the enrolled fleet | `/`, `/endpoints`, `/devices` |
 | Automation | Define targeting and battery behavior, deploy code or collectors, and inspect outcomes | `/mappings`, `/smart-groups`, `/scripts`, `/sensor-scripts`, `/events` |
 | Connectivity | Enroll and maintain the site-side path to local devices | `/connectors` |
-| Workspace | Enroll endpoints, manage tenant membership, and configure workspace appearance | `/agent`, `/users`, `/tenants`, `/branding` |
+| Workspace | Enroll endpoints, manage tenant membership, and configure workspace appearance and email delivery | `/agent`, `/users`, `/tenants`, `/branding`, `/email-delivery` |
 | Account | Manage personal settings or get help | `/profile`, `/support` |
 
 Keep the group name and route context visible in the responsive authenticated

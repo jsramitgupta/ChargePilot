@@ -50,6 +50,9 @@ vi.mock('../features/account/TenantManagementPage', () => ({
 vi.mock('../features/account/BrandingPage', () => ({
   BrandingPage: () => <h1>Branding page</h1>,
 }))
+vi.mock('../features/account/EmailDeliveryPage', () => ({
+  EmailDeliveryPage: () => <h1>Email delivery page</h1>,
+}))
 vi.mock('../features/account/AgentSetupPage', () => ({
   AgentSetupPage: () => <h1>Device setup page</h1>,
 }))
@@ -133,6 +136,7 @@ describe('application routes and shell', () => {
     ['/users', 'People & invites page', 'People & invites'],
     ['/tenants', 'Tenants page', 'Tenants'],
     ['/branding', 'Branding page', 'Branding'],
+    ['/email-delivery', 'Email delivery page', 'Email delivery'],
     ['/agent', 'Device setup page', 'Set up a device'],
     ['/support', 'Support page', 'Contact support'],
   ])('renders %s through its registered route', async (path, heading, navigationLabel) => {
@@ -180,6 +184,7 @@ describe('application routes and shell', () => {
   it('shows management links according to the signed-in role', async () => {
     const firstRender = renderAtPath('/')
     expect(await screen.findByRole('link', { name: 'Tenants' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Email delivery' })).toBeInTheDocument()
 
     firstRender.unmount()
     queryClient.clear()
@@ -188,6 +193,7 @@ describe('application routes and shell', () => {
     expect(await screen.findByRole('link', { name: 'People & invites' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Tenants' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Branding' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Email delivery' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sensor Scripts' })).not.toBeInTheDocument()
   })
 

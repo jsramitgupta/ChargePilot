@@ -3,7 +3,7 @@ import smtplib
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
-from app.core.config import settings
+from app.services.smtp_configuration import SmtpTransport
 
 
 logger = logging.getLogger("chargepilot.email")
@@ -17,10 +17,16 @@ def build_account_invitation_url(frontend_url: str, token: str) -> str:
     return f"{frontend_url.rstrip('/')}/accept-invitation?{urlencode({'code': token})}"
 
 
-def send_verification_email(*, recipient: str, username: str, verification_url: str) -> None:
+def send_verification_email(
+    *,
+    smtp: SmtpTransport,
+    recipient: str,
+    username: str,
+    verification_url: str,
+) -> None:
     message = EmailMessage()
     message["Subject"] = "Verify your ChargePilot account"
-    message["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email}>"
+    message["From"] = f"{smtp.from_name} <{smtp.from_email}>"
     message["To"] = recipient
     message.set_content(
         f"Hello {username},\n\n"
@@ -29,11 +35,12 @@ def send_verification_email(*, recipient: str, username: str, verification_url: 
         "This link expires in 30 minutes. If you did not request this account, "
         "you can ignore this email."
     )
-    _send_message(message)
+    _send_message(message, smtp)
 
 
 def send_account_invitation_email(
     *,
+    smtp: SmtpTransport,
     recipient: str,
     username: str,
     role: str,
@@ -44,7 +51,7 @@ def send_account_invitation_email(
 ) -> None:
     message = EmailMessage()
     message["Subject"] = "Your ChargePilot account invitation"
-    message["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email}>"
+    message["From"] = f"{smtp.from_name} <{smtp.from_email}>"
     message["To"] = recipient
     message.set_content(
         f"Hello {username},\n\n"
@@ -56,11 +63,12 @@ def send_account_invitation_email(
         f"This invitation expires on {expires_at}. The setup code can only be used once.\n"
         "If you were not expecting this invitation, you can ignore this email."
     )
-    _send_message(message)
+    _send_message(message, smtp)
 
 
 def send_support_email(
     *,
+    smtp: SmtpTransport,
     recipient: str,
     reply_email: str,
     subject: str,
@@ -70,7 +78,7 @@ def send_support_email(
 ) -> None:
     message = EmailMessage()
     message["Subject"] = f"[ChargePilot Support] {subject}"
-    message["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email}>"
+    message["From"] = f"{smtp.from_name} <{smtp.from_email}>"
     message["To"] = recipient
     message["Reply-To"] = reply_email
     message.set_content(
@@ -79,22 +87,32 @@ def send_support_email(
         f"Reply to: {reply_email}\n\n"
         f"{body}"
     )
-    _send_message(message)
+    _send_message(message, smtp)
 
 
-def _send_message(message: EmailMessage) -> None:
-    if not settings.smtp_configured:
-        raise RuntimeError("SMTP is not configured.")
+def send_smtp_test_email(*, smtp: SmtpTransport, recipient: str, username: str) -> None:
+    message = EmailMessage()
+    message["Subject"] = "ChargePilot SMTP test"
+    message["From"] = f"{smtp.from_name} <{smtp.from_email}>"
+    message["To"] = recipient
+    message.set_content(
+        f"Hello {username},\n\n"
+        "This test confirms that ChargePilot can send email using the configured SMTP settings."
+    )
+    _send_message(message, smtp)
+
+
+def _send_message(message: EmailMessage, smtp: SmtpTransport) -> None:
     try:
-        smtp_class = smtplib.SMTP_SSL if settings.smtp_use_ssl else smtplib.SMTP
-        with smtp_class(settings.smtp_host, settings.smtp_port, timeout=10) as client:
-            if settings.smtp_use_starttls and not settings.smtp_use_ssl:
+        smtp_class = smtplib.SMTP_SSL if smtp.use_ssl else smtplib.SMTP
+        with smtp_class(smtp.host, smtp.port, timeout=10) as client:
+            if smtp.use_starttls and not smtp.use_ssl:
                 client.ehlo()
                 client.starttls()
                 client.ehlo()
             client.login(
-                settings.smtp_username,
-                settings.smtp_password.get_secret_value(),
+                smtp.username,
+                smtp.password.get_secret_value(),
             )
             client.send_message(message)
     except (OSError, smtplib.SMTPException):

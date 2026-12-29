@@ -7,6 +7,7 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.models.account_invitation import AccountInvitation
 from app.models.system_setting import SystemSetting
+from app.models.smtp_configuration import SmtpConfiguration
 from app.models.connector import SiteConnector, DeviceCommand
 from app.models.endpoint_shutdown_command import EndpointShutdownCommand
 from app.models.smart_group import SensorAssignment, SensorExecution, SmartGroup
@@ -23,6 +24,7 @@ __all__ = [
     "BatteryReading",
     "AutomationEvent",
     "SystemSetting",
+    "SmtpConfiguration",
     "SiteConnector",
     "DeviceCommand",
     "EndpointShutdownCommand",
