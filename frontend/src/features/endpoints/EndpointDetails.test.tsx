@@ -14,6 +14,7 @@ const details: EndpointDetails = {
   hostname: 'office-laptop',
   platform: 'windows',
   device_class: 'laptop',
+  os_version: '10.0.26100',
   hardware_uuid: null,
   installation_id: 'installation-1',
   ip_address: '192.168.1.25',
@@ -69,7 +70,7 @@ function renderDetails() {
           details={details}
           isLoading={false}
           error={null}
-          canRunChecks
+          canManageGroups
           onClose={() => undefined}
         />
       </MemoryRouter>
@@ -85,14 +86,14 @@ describe('endpoint actions', () => {
     }))
   })
 
-  it('links a selected enrolled device to a prefilled approved-check workflow', () => {
+  it('links a selected enrolled device to a prefilled Smart Group workflow', () => {
     renderDetails()
 
-    expect(screen.getByRole('link', { name: 'Choose checks' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Create group' })).toHaveAttribute(
       'href',
       '/smart-groups?endpoint_id=endpoint-1&tenant_id=tenant-1',
     )
-    expect(screen.getByText(/pasted PowerShell or Python code is not sent or executed/)).toBeInTheDocument()
+    expect(screen.getByText(/refine membership and target scripts/)).toBeInTheDocument()
   })
 
   it('controls the mapped channel through the existing device-state API', async () => {

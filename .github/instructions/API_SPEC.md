@@ -19,7 +19,7 @@ The root app is served by `app.main` and the main routes are registered as:
 - `/api/v1/mappings`
 - `/api/v1/events`
 - `/api/v1/smart-groups`
-- `/api/v1/endpoint-sensors`
+- `/api/v1/endpoint-sensors` (legacy agent compatibility; new sensor work is retired)
 - `/api/v1/script-tasks`
 
 ## 2. Authentication model
@@ -601,86 +601,80 @@ foreground/Shortcuts triggers; it cannot guarantee a repeating background
 schedule. The API scales endpoint online and automation freshness windows to
 at least twice the configured interval, bounded by configured server limits.
 
-## 4. Smart Groups and read-only sensors
+## 4. Dynamic Smart Groups
 
-The authenticated console uses tenant-scoped Smart Groups to target enrolled
-Windows and macOS endpoints. Group membership can be dynamic (platform, device
-name, and optional battery range) or an explicit selection of up to 500
-endpoint IDs. Both modes are limited to enabled, enrolled endpoints in the
-group's tenant; only fresh reports are included when a run is queued.
+Smart Groups are tenant-scoped, dynamically evaluated endpoint audiences for
+review and remote-script targeting. Managers, tenant admins, and Super Admins
+can create, edit, and delete groups; other authenticated users can review
+groups visible to their tenant. Group membership includes enabled, enrolled
+endpoints and is not limited to fresh reports. The latest telemetry snapshot
+provides each endpoint's characteristics and online status.
 
-Managers can start the workflow from endpoint details. The selected endpoint
-and tenant are passed to `/smart-groups` as query parameters and prefilled as a
-one-device target. Submitting creates the group and queues its checks together;
-the group remains available for review and later runs.
+Criteria combine with AND across categories: one or more platforms
+(`windows`, `macos`, `android`, `ios`), device classes (`laptop`, `desktop`,
+`phone`, `tablet`), a case-insensitive device-name substring, battery minimum
+and maximum, charging state, and an optional numeric OS-version comparison
+(`eq`, `gte`, or `lte`). OS versions accept one to eight numeric
+dot-separated components. Devices that have not reported an OS version do not
+match an OS-version condition. Within platform and device-class selections,
+selected values are alternatives. An optional list of up to 500 endpoint IDs
+can restrict membership; a separate list can exclude selected endpoints.
+Explicit targets must be enabled, enrolled endpoints in the group's tenant.
 
-The sensor catalog is fixed and read-only. Smart Group runs send only a sensor
-identifier, not a script payload. A separate tenant-admin-only remote script
-API supports authorized PowerShell and Python tasks for a single enrolled
-Windows/macOS endpoint; see [Remote script tasks](#5-remote-script-tasks).
-Group create/update/delete and run-now operations require a tenant admin,
-manager, or Super Admin. Other authenticated users can review visible groups
-and results.
-
-- `GET /api/v1/smart-groups/catalog` returns the supported sensor IDs,
-  descriptions, and result types.
 - `GET /api/v1/smart-groups/tenants` returns the caller's tenant or, for Super
-  Admins, tenant IDs and names. It never includes credentials.
-- `GET /api/v1/smart-groups` lists visible groups, their fresh matching
-  endpoints, and up to 100 recent executions per group.
-- `POST /api/v1/smart-groups` creates a group with `name`, `criteria`, and a
-  non-empty `sensor_ids` list. Super Admins must provide `tenant_id` as a query
-  parameter.
-- `PUT /api/v1/smart-groups/{group_id}` replaces a group's name, criteria, and
-  enabled sensor selections. Removed sensor assignments are retained but
-  disabled so historical results remain auditable.
-- `DELETE /api/v1/smart-groups/{group_id}` removes the group and its associated
-  assignments and result history.
-- `POST /api/v1/smart-groups/{group_id}/run` queues at most 500 fresh endpoints
-  and three fixed sensors per endpoint. Existing queued or leased work is not
-  duplicated.
-- `POST /api/v1/endpoint-sensors/claim` is called by an installed endpoint
-  credential and returns one fixed sensor ID, an execution ID, and a short
-  lease token. Work is tenant-, endpoint-, platform-, and membership-checked.
-- `POST /api/v1/endpoint-sensors/{execution_id}/report` accepts the result
-  matching the sensor's declared type or a bounded error string. Results are
-  accepted only from the endpoint that claimed the job and with the current
-  lease token. Claims expire after two minutes and unclaimed work after
-  24 hours.
+  Admins, tenant IDs and names.
+- `GET /api/v1/smart-groups` lists visible groups, criteria, up to 100 matching
+  endpoints, online state, and the script-eligible count.
+- `POST /api/v1/smart-groups/preview` evaluates criteria without saving a
+  group. Super Admins provide `tenant_id` as a query parameter. The response
+  returns up to 100 matching endpoints, a truncation indicator, the number
+  missing OS-version telemetry among otherwise-matching members, and the
+  script-eligible count (capped at 500).
+- `POST /api/v1/smart-groups` creates a group with `name` and `criteria`.
+  Super Admins provide `tenant_id` as a query parameter.
+- `PUT /api/v1/smart-groups/{group_id}` replaces a group's name and criteria.
+- `DELETE /api/v1/smart-groups/{group_id}` deletes a group only after its
+  script tasks have been deleted.
 
-The initial catalog contains `os_version` (string),
-`uptime_seconds` (non-negative integer), and `system_disk_free_bytes`
-(non-negative integer). Result strings are limited to 512 characters; errors
-are limited to 255. Results are retained for 30 days. Windows collects through
-its Windows service, including when no user is signed in. macOS collects only
-while its menu-bar app or CLI agent is running in a signed-in user session;
-system-daemon collection is not implemented. Sensor claims require endpoint
-agent release `agents-v0.1.9` or later; earlier agents can continue reporting
-telemetry but do not claim Smart Group sensor work.
+The former sensor catalog and run endpoints are retired. The legacy
+`/api/v1/endpoint-sensors/claim` and
+`/api/v1/endpoint-sensors/{execution_id}/report` routes remain for older agents
+and historical compatibility. Apply
+`deploy/migrations/20261230_dynamic_smart_groups.sql` before deploying this
+behavior to an existing PostgreSQL database: it disables sensor assignments
+and cancels queued or claimed sensor executions while retaining their records.
+New groups do not create sensor work.
 
 ## 5. Remote script tasks
 
-Remote scripts are separate from the fixed Smart Group sensor catalog. Only
-tenant admins and Super Admins can create, schedule, inspect, pause, cancel, or
-delete tasks. Super Admins must select a tenant. Tasks target one enabled,
-enrolled Windows or macOS endpoint in that tenant, reporting agent version
-`0.1.10` or later. Standard users and tenant managers cannot manage script
-tasks.
+Only tenant admins and Super Admins can create, schedule, inspect, pause,
+cancel, or delete tasks. Super Admins must select a tenant. Tasks target one
+enabled, enrolled Windows or macOS endpoint in that tenant, or a Smart Group
+in the same tenant. Only enabled, enrolled Windows/macOS group members running
+agent version `0.1.10` or later receive script runs. Standard users and tenant
+managers cannot manage script tasks.
 
 Task creation requires an explicit execution acknowledgment. Script source is
 encrypted with the existing `CHARGEPILOT_ENCRYPTION_KEY` and is not returned
 from management APIs. Changing that key makes stored source unreadable. The
 API caps source at 32 KiB, output at 256 KiB per run, each output chunk at 8
 KiB, timeout at 10–600 seconds, and repeating cadence at 15 minutes–7 days.
-New tasks queue their first run immediately. Runs not claimed within 24 hours
-expire. Run/output history is retained for 30 days.
+Endpoint tasks and group tasks with eligible members queue their first run
+immediately. Runs not claimed within 24 hours expire. Run/output history is
+retained for 30 days.
 
 - `GET /api/v1/script-tasks` lists the selected tenant's tasks. Super Admins
   pass `tenant_id`.
-- `POST /api/v1/script-tasks` creates a task with `name`, `endpoint_id`,
+- `POST /api/v1/script-tasks` creates a task with `name` and exactly one of
+  `endpoint_id` or `smart_group_id`,
   `language` (`powershell` or `python`), `script`, `schedule_mode` (`once` or
   `interval`), optional `interval_minutes` for repeating tasks,
   `timeout_seconds`, and `execution_acknowledged: true`.
+  A one-time group task queues one run per currently script-eligible group
+  member. A repeating group task does the same immediately and re-evaluates
+  group membership at each interval. Fan-out is rejected when more than 500
+  eligible endpoints match; queued runs are checked against current
+  membership before an agent can claim them.
 - `PATCH /api/v1/script-tasks/{task_id}` pauses or resumes a repeating task.
 - `POST /api/v1/script-tasks/{task_id}/run` queues an additional run when no
   run for the task is already queued or active.

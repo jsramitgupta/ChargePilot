@@ -9,8 +9,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Query, Session
 
 from app.core.config import settings
+from app.core.os_version import os_version_sort_key
 from app.models.endpoint import Endpoint
 from app.models.smart_group import SensorAssignment, SensorExecution, SmartGroup
+from app.services.endpoint_eligibility import endpoint_supports_remote_scripts
 from app.services.telemetry_policy import (
     telemetry_freshness_limit_seconds,
     tenant_reporting_interval_minutes,
@@ -58,16 +60,22 @@ def decode_group_criteria(group: SmartGroup) -> dict[str, Any]:
 def endpoint_matches_criteria(endpoint: Endpoint, criteria: dict[str, Any]) -> bool:
     if (
         endpoint.tenant_id is None
-        or endpoint.platform not in {"windows", "macos"}
         or endpoint.installation_id is None
         or endpoint.token_hash is None
         or not endpoint.enabled
     ):
         return False
-    if endpoint.platform not in criteria.get("platforms", []):
+    platforms = criteria.get("platforms") or []
+    if platforms and endpoint.platform not in platforms:
         return False
     endpoint_ids = criteria.get("endpoint_ids")
     if endpoint_ids is not None and endpoint.id not in endpoint_ids:
+        return False
+    excluded_endpoint_ids = criteria.get("excluded_endpoint_ids") or []
+    if endpoint.id in excluded_endpoint_ids:
+        return False
+    device_classes = criteria.get("device_classes") or []
+    if device_classes and endpoint.device_class not in device_classes:
         return False
     name_query = criteria.get("name_contains")
     if (
@@ -75,6 +83,21 @@ def endpoint_matches_criteria(endpoint: Endpoint, criteria: dict[str, Any]) -> b
         and name_query.casefold() not in (endpoint.name or endpoint.hostname).casefold()
     ):
         return False
+    os_version = criteria.get("os_version")
+    if os_version is not None:
+        target_key = os_version_sort_key(os_version)
+        actual_key = endpoint.os_version_key
+        if actual_key is None:
+            return False
+        operator = criteria.get("os_version_operator", "eq")
+        if operator not in {"eq", "gte", "lte"}:
+            raise ValueError("Stored Smart Group OS version operator is invalid.")
+        if operator == "eq" and actual_key != target_key:
+            return False
+        if operator == "gte" and actual_key < target_key:
+            return False
+        if operator == "lte" and actual_key > target_key:
+            return False
     battery_min = criteria.get("battery_min")
     if battery_min is not None and endpoint.battery_percentage < battery_min:
         return False
@@ -132,6 +155,47 @@ def matching_group_endpoint_count(
     ).count()
 
 
+def matching_group_missing_os_version_count(
+    db: Session,
+    group: SmartGroup,
+) -> int:
+    criteria = decode_group_criteria(group)
+    criteria["os_version"] = None
+    criteria["os_version_operator"] = "eq"
+    return (
+        _matching_group_endpoint_query(
+            db,
+            group,
+            criteria,
+            fresh_only=False,
+        )
+        .filter(Endpoint.os_version_key.is_(None))
+        .count()
+    )
+
+
+def matching_group_script_endpoints(
+    db: Session,
+    group: SmartGroup,
+    *,
+    limit: int | None = None,
+) -> list[Endpoint]:
+    criteria = decode_group_criteria(group)
+    query = _matching_group_endpoint_query(
+        db,
+        group,
+        criteria,
+        fresh_only=False,
+    ).filter(Endpoint.platform.in_(("windows", "macos")))
+    endpoints: list[Endpoint] = []
+    for endpoint in query.yield_per(500):
+        if endpoint_supports_remote_scripts(endpoint):
+            endpoints.append(endpoint)
+            if limit is not None and len(endpoints) >= limit:
+                break
+    return endpoints
+
+
 def _matching_group_endpoint_query(
     db: Session,
     group: SmartGroup,
@@ -141,14 +205,22 @@ def _matching_group_endpoint_query(
 ) -> Query:
     query = db.query(Endpoint).filter(
         Endpoint.tenant_id == group.tenant_id,
-        Endpoint.platform.in_(criteria.get("platforms", [])),
         Endpoint.installation_id.is_not(None),
         Endpoint.token_hash.is_not(None),
         Endpoint.enabled.is_(True),
     )
+    platforms = criteria.get("platforms") or []
+    if platforms:
+        query = query.filter(Endpoint.platform.in_(platforms))
+    device_classes = criteria.get("device_classes") or []
+    if device_classes:
+        query = query.filter(Endpoint.device_class.in_(device_classes))
     endpoint_ids = criteria.get("endpoint_ids")
     if endpoint_ids is not None:
         query = query.filter(Endpoint.id.in_(endpoint_ids))
+    excluded_endpoint_ids = criteria.get("excluded_endpoint_ids") or []
+    if excluded_endpoint_ids:
+        query = query.filter(Endpoint.id.not_in(excluded_endpoint_ids))
     name_query = criteria.get("name_contains")
     if name_query:
         pattern = (
@@ -162,6 +234,19 @@ def _matching_group_endpoint_query(
         query = query.filter(
             func.coalesce(Endpoint.name, Endpoint.hostname).ilike(pattern, escape="\\")
         )
+    os_version = criteria.get("os_version")
+    if os_version is not None:
+        target_key = os_version_sort_key(os_version)
+        query = query.filter(Endpoint.os_version_key.is_not(None))
+        operator = criteria.get("os_version_operator", "eq")
+        if operator == "eq":
+            query = query.filter(Endpoint.os_version_key == target_key)
+        elif operator == "gte":
+            query = query.filter(Endpoint.os_version_key >= target_key)
+        elif operator == "lte":
+            query = query.filter(Endpoint.os_version_key <= target_key)
+        else:
+            raise ValueError("Stored Smart Group OS version operator is invalid.")
     battery_min = criteria.get("battery_min")
     if battery_min is not None:
         query = query.filter(Endpoint.battery_percentage >= battery_min)

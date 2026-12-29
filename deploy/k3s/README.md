@@ -23,8 +23,8 @@ copy credentials from the live cluster into this document or Git.
   SSH deploy key, then update the live Application before making the GitHub
   repository private.
 - Istio ingress Service: `istio-system/istio-ingressgateway`, type
-  `LoadBalancer`, LAN address `192.168.1.21`, ports 80 and 443 (plus status
-  port 15021).
+  `LoadBalancer`, with a private LAN address kept in operator configuration,
+  ports 80 and 443 (plus status port 15021).
 - The API, frontend, outbox relay, automation consumer, PostgreSQL, and Kafka
   were each at one ready replica when inspected.
 - API-family image:
@@ -277,15 +277,16 @@ resources blindly. The high-level dependencies are:
    migration/rollback plan. Database startup `create_all()` is not a
    substitute for reviewed production schema migrations.
 
-Read-only inspection commands (run from an authorized host with the existing
-SSH configuration) are:
+Read-only inspection commands (run from an authorized host after configuring
+the local `chargepilot-k3s` SSH alias; keep its target in local SSH
+configuration, not this document) are:
 
 ```bash
-ssh -o BatchMode=yes rootuser@192.168.1.21 \
+ssh -o BatchMode=yes chargepilot-k3s \
   'sudo -n kubectl -n chargepilot get deployments,statefulsets,pods,services,pvc -o wide'
-ssh -o BatchMode=yes rootuser@192.168.1.21 \
+ssh -o BatchMode=yes chargepilot-k3s \
   'sudo -n kubectl -n argocd get application chargepilot'
-ssh -o BatchMode=yes rootuser@192.168.1.21 \
+ssh -o BatchMode=yes chargepilot-k3s \
   'sudo -n kubectl -n chargepilot get gateways.networking.istio.io,virtualservices.networking.istio.io'
 ```
 

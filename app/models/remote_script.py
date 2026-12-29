@@ -38,9 +38,20 @@ class RemoteScriptTask(Base):
             "timeout_seconds BETWEEN 10 AND 600",
             name="ck_remote_script_task_timeout",
         ),
+        CheckConstraint(
+            "(endpoint_id IS NOT NULL AND smart_group_id IS NULL) OR "
+            "(endpoint_id IS NULL AND smart_group_id IS NOT NULL)",
+            name="ck_remote_script_task_target",
+        ),
         Index(
             "ix_remote_script_tasks_endpoint_due",
             "endpoint_id",
+            "enabled",
+            "next_run_at",
+        ),
+        Index(
+            "ix_remote_script_tasks_group_due",
+            "smart_group_id",
             "enabled",
             "next_run_at",
         ),
@@ -53,8 +64,11 @@ class RemoteScriptTask(Base):
     tenant_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
-    endpoint_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("endpoints.id", ondelete="CASCADE"), nullable=False
+    endpoint_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("endpoints.id", ondelete="CASCADE"), nullable=True
+    )
+    smart_group_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("smart_groups.id", ondelete="RESTRICT"), nullable=True
     )
     created_by: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -73,6 +87,7 @@ class RemoteScriptTask(Base):
         DateTime(timezone=True), nullable=True
     )
     next_run_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    schedule_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
     )
@@ -102,8 +117,9 @@ class RemoteScriptRun(Base):
             "created_at",
         ),
         Index(
-            "uq_remote_script_runs_active_task",
+            "uq_remote_script_runs_active_task_endpoint",
             "task_id",
+            "endpoint_id",
             unique=True,
             postgresql_where=text("status IN ('queued', 'claimed', 'running')"),
             sqlite_where=text("status IN ('queued', 'claimed', 'running')"),

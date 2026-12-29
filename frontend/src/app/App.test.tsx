@@ -118,7 +118,7 @@ describe('application routes and shell', () => {
     ['/endpoints', 'Endpoints page', 'Endpoints'],
     ['/devices', 'Switches page', 'Switches'],
     ['/mappings', 'Automation maps page', 'Automation maps'],
-    ['/smart-groups', 'Smart Groups page', 'Smart Groups & Sensors'],
+    ['/smart-groups', 'Smart Groups page', 'Smart Groups'],
     ['/scripts', 'Scripts page', 'Scripts'],
     ['/connectors', 'Site connectors page', 'Site connectors'],
     ['/events', 'Activity page', 'Activity'],

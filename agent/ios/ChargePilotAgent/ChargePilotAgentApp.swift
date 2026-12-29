@@ -482,6 +482,7 @@ private struct TelemetryRequest: Encodable {
     let installationID: UUID
     let platform = "ios"
     let deviceClass: String
+    let osVersion: String
     let batteryPercentage: Int
     let charging: Bool
     let timestamp: String
@@ -493,6 +494,7 @@ private struct TelemetryRequest: Encodable {
         case installationID = "installation_id"
         case platform
         case deviceClass = "device_class"
+        case osVersion = "os_version"
         case batteryPercentage = "battery_percentage"
         case charging
         case timestamp
@@ -679,6 +681,7 @@ private enum AgentAPI {
             hostname: label,
             installationID: installationID,
             deviceClass: deviceClass,
+            osVersion: UIDevice.current.systemVersion,
             batteryPercentage: reading.percentage,
             charging: reading.charging,
             timestamp: formatter.string(from: Date()),

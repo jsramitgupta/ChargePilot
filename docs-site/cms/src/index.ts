@@ -297,48 +297,53 @@ When a compatible device reports metering data, its switch page can show power a
 An unavailable or unsupported reading is not zero. The guided **Find readings** action needs a recent site connector version; follow the version requirement displayed in ChargePilot.`,
   },
   {
-    title: "Use Smart Groups and Sensors",
+    title: "Manage Smart Groups",
     slug: "manage-smart-groups-and-sensors",
     summary:
-      "Collect approved system details from selected Windows and macOS devices.",
+      "Build device audiences from reported characteristics and use them to target scripts.",
     audience: "tenant_admin",
     section: "Devices",
     sortOrder: 85,
     readingMinutes: 4,
     body: `## Before you start
 
-Enroll the Windows or macOS devices and confirm they have reported recently. Tenant administrators and managers can create groups and run sensor checks. Other workspace users can review groups and results.
+Enroll devices in the workspace. Tenant administrators and managers can create and edit Smart Groups; other workspace users can review them. Group membership is based on the latest reported device details. Offline devices remain group members, but they cannot claim a script run until they report again.
 
-Smart Groups collect only three approved read-only values: operating system version, system uptime, and free space on the system disk. They do not run uploaded PowerShell, zsh, Python, or other scripts. This fixed sensor catalog is separate from the tenant-admin **Scripts** page, where authorized administrators can schedule PowerShell or Python tasks for a single device.
+Smart Groups do not run sensor checks or scripts. They define a dynamic audience. Only tenant administrators and Super Admins can create script tasks on the **Scripts** page. Scripts run only on eligible Windows or macOS devices, even when a group also contains Android or iOS devices.
 
 ## Create a Smart Group
 
-1. Open **Smart Groups & Sensors**.
-2. Under **Create a Smart Group**, enter a **Group name**.
-3. Under **Target devices**, choose **Use group rules** to include matching Windows and/or macOS devices, or **Choose specific devices** to select endpoints yourself.
-4. If you use group rules, select one or both platforms. You can also enter part of a device name and set an **Optional battery filter**.
-5. Under **Sensors**, select the values to collect.
-6. Select **Create group**.
+1. Open **Smart Groups**.
+2. Under **Define a device group**, enter a **Group name** and choose at least one **Operating system**.
+3. Optionally choose one or more **Device type** values. If none are selected, any type can match.
+4. To filter by **OS version**, choose **Is**, **At least**, or **At most**, then enter a numeric version such as \`10.0.26100\` or \`15.6.1\`. The rule only matches devices whose agent has reported an OS version.
+5. Optionally set **Device name contains**, a battery range, and **Power state**. A device must match every rule you set.
+6. Expand **Include or exclude specific devices** to restrict the group to selected devices or exclude devices that otherwise match.
+7. Review the live device preview. It shows matching and online devices, missing OS-version reports, and how many devices can run scripts.
+8. Select **Create group**.
 
-Only enabled, enrolled endpoints in the workspace are eligible. A run includes only endpoints with a fresh report. A device that is offline or has not reported recently will not receive new work until it reports again.
+Only enabled, enrolled devices in the workspace can match. Membership updates as new telemetry arrives; it is not restricted to devices that reported recently. Platform and device-type selections are alternatives within their category; criteria across different categories combine.
 
-## Collect and review results
+## Use a group for scripts
 
-1. Find the group under **Your Smart Groups** and check its fresh device and sensor counts.
-2. Select **Run now**.
-3. Review the recent sensor results shown with the group. A device may take time to report its results.
+1. Open **Scripts** as a tenant administrator or Super Admin.
+2. Choose a **Workspace** if prompted, then enter a **Task name**.
+3. Under **Target**, choose **Smart Group** and select the group. Review the number of eligible devices.
+4. Choose **PowerShell** or **Python 3**, set a time limit, and enter the script.
+5. Choose **Run once now** or **Repeat**, then confirm that you authorize the script to run with the agents' permissions.
+6. Select **Create and queue task**.
 
-Windows collection runs through the ChargePilot service, including when nobody is signed in. On macOS, the menu-bar app or CLI must be running in a signed-in user session; the feature does not run as a system daemon or while the user is logged out.
+A one-time task queues a run for each eligible group member at that time. Repeating tasks are available every 15 minutes to 7 days and re-evaluate the group on each interval. Group fan-out is limited to 500 eligible devices; narrow the group if more match. A queued run is checked against current group membership before an agent can claim it. See [Run Scripts on a Device](/guides/run-remote-scripts) for execution permissions, output limits, and availability.
 
 ## Change or remove a group
 
-Select **Edit** to change the name, targets, or sensors. Select **Delete**, then **Delete group**, to remove the group and its stored sensor results. This also removes the group's history.`,
+Select **Edit** to change the name or rules, then **Save changes**. To delete a group, first delete its script tasks from **Scripts**, then select **Delete** and confirm **Delete group**. Deleting a group also removes its archived sensor history from the earlier sensor feature. The current product does not schedule new sensor work.`,
   },
   {
-    title: "Run Scripts on a Device",
+    title: "Run Scripts on Devices or Groups",
     slug: "run-remote-scripts",
     summary:
-      "Schedule an authorized PowerShell or Python task on one enrolled Windows or macOS device.",
+      "Schedule an authorized PowerShell or Python task for one device or a Smart Group.",
     audience: "tenant_admin",
     section: "Devices",
     sortOrder: 87,
@@ -353,10 +358,10 @@ Scripts are not sandboxed. Windows runs them as the ChargePilot service account,
 
 1. Open **Scripts**.
 2. For a Super Admin, choose the **Workspace**.
-3. Enter a **Task name** and choose an enrolled **Device**. Devices with an older agent must be updated before they can run scripts.
+3. Enter a **Task name**. Under **Target**, choose **One device** or **Smart Group**. A group may contain any platform, but only enabled, enrolled Windows or macOS devices with ChargePilot agent version 0.1.10 or later can run scripts.
 4. Choose **PowerShell** or **Python 3**, then select a **Time limit**.
 5. Add the script. Script text can be up to 32 KiB.
-6. Under **Schedule**, choose **Run once now** or **Repeat**. Repeating schedules are available from every 15 minutes to every 7 days. The first run is queued immediately.
+6. Under **Schedule**, choose **Run once now** or **Repeat**. Repeating schedules are available from every 15 minutes to every 7 days. The first run is queued immediately. Group targets fan out to their current eligible members, with a 500-device limit; repeating group tasks re-evaluate membership at each interval.
 7. Select the confirmation that you reviewed the code and authorize it to run with the agent's permissions.
 8. Select **Create and queue task**.
 
@@ -371,7 +376,7 @@ Scripts are not sandboxed. Windows runs them as the ChargePilot service account,
 
 ## Availability and limits
 
-Windows scripts run as a service and can run without a signed-in user. The macOS menu-bar app must remain open with reporting active, or the CLI must remain running in a signed-in session; macOS does not run these tasks as a system daemon. Pausing reports in the menu-bar app also pauses script polling. Offline devices may miss a schedule or queued run. Smart Groups remain a separate fixed, read-only sensor feature.`,
+Windows scripts run as a service and can run without a signed-in user. The macOS menu-bar app must remain open with reporting active, or the CLI must remain running in a signed-in session; macOS does not run these tasks as a system daemon. Pausing reports in the menu-bar app also pauses script polling. Offline devices may miss a schedule or queued run. Smart Groups only define dynamic target audiences; they do not execute code themselves.`,
   },
   {
     title: "Troubleshoot reporting and control",

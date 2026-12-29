@@ -78,7 +78,7 @@ public sealed class AgentOptionsTests
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(TelemetryRequest.From(options, reading)));
         var payload = document.RootElement;
 
-        Assert.Equal(12, payload.EnumerateObject().Count());
+        Assert.Equal(13, payload.EnumerateObject().Count());
         Assert.Equal("WORKSTATION-7", payload.GetProperty("hostname").GetString());
         Assert.Equal("192.168.1.7", payload.GetProperty("ip_address").GetString());
         Assert.Equal(73, payload.GetProperty("battery_percentage").GetInt32());
@@ -88,8 +88,30 @@ public sealed class AgentOptionsTests
         Assert.Equal(options.InstallationId, payload.GetProperty("installation_id").GetGuid());
         Assert.Equal("windows", payload.GetProperty("platform").GetString());
         Assert.Equal("laptop", payload.GetProperty("device_class").GetString());
+        Assert.Equal(JsonValueKind.Null, payload.GetProperty("os_version").ValueKind);
         Assert.Equal("1.0.0", payload.GetProperty("agent_version").GetString());
         Assert.Equal(JsonValueKind.Null, payload.GetProperty("system_metrics").ValueKind);
+    }
+
+    [Fact]
+    public void TelemetryRequestIncludesNumericOperatingSystemVersionWhenAvailable()
+    {
+        var options = Create();
+        var reading = new TelemetryReading(
+            "WORKSTATION-7",
+            "192.168.1.7",
+            73,
+            true,
+            true,
+            DateTimeOffset.Parse("2026-10-21T05:00:00Z"),
+            "10.0.26100");
+
+        using var document = JsonDocument.Parse(
+            JsonSerializer.Serialize(TelemetryRequest.From(options, reading)));
+
+        Assert.Equal(
+            "10.0.26100",
+            document.RootElement.GetProperty("os_version").GetString());
     }
 
     private static AgentOptions Create(

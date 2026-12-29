@@ -45,10 +45,12 @@ supported. The provider-neutral extension architecture is a proposal in
 contract.
 
 ## Deployment validation host
-For user-authorized Linux, Docker, or k3s validation, the deployed server is
-`rootuser@192.168.1.21`. Connect using the existing SSH key/configuration; do
-not store passwords, private keys, or other credentials in this repository.
-See `.github/instructions/DEPLOYMENT.md` for safe remote validation scope.
+For user-authorized Linux, Docker, or k3s validation, use the local
+`chargepilot-k3s` SSH alias configured by the operator. Keep the cluster
+hostname/IP and SSH identity details in local SSH configuration, not this
+repository. Connect using the existing SSH key/configuration; do not store
+passwords, private keys, or other credentials here. See
+`.github/instructions/DEPLOYMENT.md` for safe remote validation scope.
 
 Repository/image privacy is not enabled yet. At the 2026-10-25 inspection, the
 live Argo CD Application used the public HTTPS Git URL, while the checked-in
@@ -71,8 +73,8 @@ were present in the live namespaces. Follow the private-visibility checklist in
 
 ## Frontend and rendering
 The frontend is a Vite-built React application in `frontend/`. It currently
-provides sign-in/registration, dashboard, switches, mappings, Smart Groups and
-read-only sensors, remote Scripts, endpoints, events, connector administration, profile,
+provides sign-in/registration, dashboard, switches, mappings, dynamic Smart
+Groups, remote Scripts, endpoints, events, connector administration, profile,
 user/tenant administration, agent setup, and super-admin account pages. Authenticated in-app navigation stays
 within React Router, with the dev server serving the SPA for direct page loads.
 FastAPI serves JSON APIs and downloads; installable agent binaries are streamed
@@ -131,32 +133,39 @@ installation guidance from a top-right help action; source archives are not
 presented as installers.
 The configured switch inventory loads independently of live connector status
 refreshes, so a failed device read does not block switch management.
-Smart Groups can use tenant-scoped dynamic criteria or explicit endpoint IDs
-for enabled, enrolled Windows/macOS agents. Runs queue only fresh endpoints and
-the agents execute the fixed `os_version`, `uptime_seconds`, and
-`system_disk_free_bytes` read-only catalog. Windows sensor collection runs as
-a service before user sign-in. macOS collection is limited to the menu-bar app
-or CLI while running in a signed-in user session; no system LaunchDaemon is
-shipped. Sensor results are typed, leased, endpoint-authenticated, and retained
-for 30 days. Separately, tenant admins and Super Admins can create one-time or
-15-minute-to-7-day repeating PowerShell/Python tasks for one enrolled Windows
-or macOS endpoint. Script text is encrypted at rest. Runs use tenant- and
-endpoint-bound leases, have configurable 10-to-600-second timeouts, output
-capped at 256 KiB, and 30-day history retention. Execution is not sandboxed:
-Windows runs as the service account (normally LocalSystem), while macOS runs
-as the signed-in user while its app/CLI is active. Script tasks require agent
-version 0.1.10 or later and do not change the fixed Smart Group sensor catalog.
-The macOS menu-bar app must be reporting for script polling; its **Pause
-reports** action pauses task polling too, while the CLI can poll independently.
-Agents terminate the process tree they can identify at timeout or cancellation;
+Smart Groups dynamically match enabled, enrolled endpoints within one tenant.
+Criteria include platform, device class, numeric OS version, display-name
+substring, battery range, charging state, and explicit endpoint inclusions or
+exclusions. Multiple criteria combine with AND; selected values within one
+category are alternatives. Membership previews show online state and the
+subset eligible for scripts. All four platforms can be group members, but
+remote scripts currently target only Windows/macOS agents at version 0.1.10
+or later. The old fixed sensor catalog and run UI/API are retired. The
+compatibility sensor tables and agent routes remain; the
+`20261230_dynamic_smart_groups.sql` migration disables assignments and cancels
+queued/claimed sensor executions without deleting history. Apply that reviewed
+PostgreSQL migration before deploying this change to an existing database.
+The rollback script restores assignment and execution state, but requires
+group-targeted script tasks to be removed first.
+
+Tenant admins and Super Admins can create one-time or 15-minute-to-7-day
+repeating PowerShell/Python tasks for one enrolled Windows/macOS endpoint or
+Smart Group. One-time group tasks fan out to current eligible members;
+recurring tasks re-evaluate membership on each interval. Fan-out is limited to
+500 eligible endpoints and queued runs are checked against current membership
+before an agent can claim them. Script text is encrypted at rest. Runs use
+tenant- and endpoint-bound leases, have configurable 10-to-600-second
+timeouts, output capped at 256 KiB, and 30-day history retention. Execution
+is not sandboxed: Windows runs as the service account (normally LocalSystem),
+while macOS runs as the signed-in user while its app/CLI is active. The macOS
+menu-bar app must be reporting for script polling; its **Pause reports**
+action pauses task polling too, while the CLI can poll independently. Agents
+terminate the process tree they can identify at timeout or cancellation;
 scripts that deliberately detach child processes may leave them running.
-The Endpoints detail drawer can open a preselected one-device Smart Group for
-choosing and queuing those approved checks. The same drawer can turn a mapped
-switch or channel on/off through the existing authenticated device-state API;
-connector-assigned switches remain durably queued and manual actions are
-audited. Tenant admins use the separate Scripts page for authorized remote
-PowerShell or Python tasks; Smart Groups continue to use their fixed sensor
-catalog.
+The Endpoints detail drawer can open the Smart Group editor with that endpoint
+preselected for inclusion. The same drawer can turn a mapped switch or channel
+on/off through the existing authenticated device-state API; connector-assigned
+switches remain durably queued and manual actions are audited.
 The Site connectors page offers Docker Compose and Windows executable/service
 deployment, summarizes enrollment/online status, and allows tenant
 admins/managers and Super Admins to rename connectors without changing

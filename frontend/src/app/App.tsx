@@ -118,7 +118,7 @@ function AppShell({ user }: { user: User }) {
     { to: '/endpoints', label: 'Endpoints', icon: MonitorSmartphone },
     { to: '/devices', label: 'Switches', icon: PlugZap },
     { to: '/mappings', label: 'Automation maps', icon: Cable },
-    { to: '/smart-groups', label: 'Smart Groups & Sensors', icon: Cpu },
+    { to: '/smart-groups', label: 'Smart Groups', icon: Cpu },
     { to: '/connectors', label: 'Site connectors', icon: Network },
     { to: '/events', label: 'Activity', icon: Bell },
   ]

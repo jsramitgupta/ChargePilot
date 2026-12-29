@@ -15,6 +15,8 @@ const endpoint = {
   installation_id: 'installation-1',
   platform: 'windows' as const,
   device_class: 'laptop' as const,
+  os_version: '10.0.26100',
+  agent_version: '0.1.10',
   ip_address: '192.168.1.25',
   battery: 62,
   charging: true,
@@ -37,10 +39,23 @@ const user = {
   tenant_name: 'Home',
 }
 
-const catalog = [
-  { id: 'os_version', name: 'Operating system version', description: 'Reports the operating system version string.', value_type: 'string' as const },
-  { id: 'uptime_seconds', name: 'System uptime', description: 'Reports seconds since the operating system last started.', value_type: 'integer' as const },
-]
+const preview = {
+  matching_endpoint_count: 1,
+  matching_endpoints_truncated: false,
+  script_eligible_endpoint_count: 1,
+  script_eligible_count_capped: false,
+  members_missing_os_version: 0,
+  matching_endpoints: [{
+    id: endpoint.id,
+    name: endpoint.display_name,
+    platform: endpoint.platform,
+    device_class: endpoint.device_class,
+    os_version: endpoint.os_version,
+    agent_version: endpoint.agent_version,
+    status: 'online',
+    script_eligible: true,
+  }],
+}
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -62,7 +77,7 @@ function renderPrefilledPage() {
   )
 }
 
-describe('single-device check workflow', () => {
+describe('Smart Group membership preview', () => {
   let groups: Array<Record<string, unknown>>
 
   beforeEach(() => {
@@ -80,10 +95,11 @@ describe('single-device check workflow', () => {
             tenant_name: 'Home',
             name: payload.name,
             criteria: payload.criteria,
-            sensor_ids: payload.sensor_ids,
             matching_endpoint_count: 1,
-            matching_endpoints: [],
-            recent_executions: [],
+            matching_endpoints_truncated: false,
+            script_eligible_endpoint_count: 1,
+            script_eligible_count_capped: false,
+            matching_endpoints: preview.matching_endpoints,
             created_at: '2026-11-01T10:00:00Z',
             updated_at: '2026-11-01T10:00:00Z',
           }
@@ -92,38 +108,63 @@ describe('single-device check workflow', () => {
         }
         return jsonResponse(groups)
       }
-      if (path === '/api/v1/smart-groups/catalog') return jsonResponse(catalog)
+      if (path === '/api/v1/smart-groups/preview') return jsonResponse(preview)
       if (path === '/api/v1/endpoints') return jsonResponse([endpoint])
-      if (path === '/api/v1/smart-groups/group-1/run') {
-        return jsonResponse({ queued_endpoints: 1, queued_sensors: 1 })
-      }
       return jsonResponse({ detail: `Unexpected API request: ${path}` }, 404)
     })
   })
 
-  it('preselects the endpoint and creates then queues its approved checks', async () => {
+  it('preselects an endpoint, previews server membership, and creates a criteria-only group', async () => {
     renderPrefilledPage()
 
-    expect(await screen.findByText('Choose approved system checks for Office laptop.')).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Group name' })).toHaveValue('Checks for Office laptop')
-    expect(screen.getByRole('checkbox', { name: /Office laptop/ })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /Operating system version/ })).toBeChecked()
-    expect(screen.getByRole('button', { name: 'Create group and run checks' })).toBeEnabled()
+    expect(await screen.findByText('Membership preview')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Group name' })).toHaveValue('Group for Office laptop')
+    expect(screen.getByRole('checkbox', { name: 'Windows' })).toBeChecked()
+    const endpointChoices = screen.getAllByRole('checkbox', { name: /Office laptop/ })
+    expect(endpointChoices[0]).toBeChecked()
+    expect(endpointChoices[1]).not.toBeChecked()
+    expect(await screen.findByText('10.0.26100')).toBeInTheDocument()
+    expect(screen.getAllByText('1', { selector: 'strong' })).toHaveLength(2)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create group and run checks' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create group' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Queued 1 check for 1 fresh device.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved “Group for Office laptop”. Membership updates as devices report.')
     await waitFor(() => {
       expect(vi.mocked(fetch).mock.calls.some(([input, init]) =>
-        String(input).includes('/api/v1/smart-groups/group-1/run') && init?.method === 'POST',
+        String(input).endsWith('/api/v1/smart-groups') && init?.method === 'POST',
       )).toBe(true)
     })
     const createRequest = vi.mocked(fetch).mock.calls.find(([input, init]) =>
       String(input).endsWith('/api/v1/smart-groups') && init?.method === 'POST',
     )
-    expect(JSON.parse(String(createRequest?.[1]?.body))).toMatchObject({
-      criteria: { platforms: ['windows'], endpoint_ids: ['endpoint-1'] },
-      sensor_ids: ['os_version'],
+    const body = JSON.parse(String(createRequest?.[1]?.body))
+    expect(body).toMatchObject({
+      name: 'Group for Office laptop',
+      criteria: {
+        platforms: ['windows'],
+        endpoint_ids: ['endpoint-1'],
+        os_version: null,
+      },
+    })
+    expect(body).not.toHaveProperty('sensor_ids')
+  })
+
+  it('sends the current rule set to the membership preview endpoint', async () => {
+    renderPrefilledPage()
+
+    await screen.findByText('Membership preview')
+    await waitFor(() => {
+      const previewRequests = vi.mocked(fetch).mock.calls.filter(([input, init]) =>
+        String(input).includes('/api/v1/smart-groups/preview') && init?.method === 'POST',
+      )
+      const previewRequest = previewRequests.at(-1)
+      expect(previewRequest).toBeDefined()
+      expect(JSON.parse(String(previewRequest?.[1]?.body))).toMatchObject({
+        criteria: {
+          platforms: ['windows'],
+          endpoint_ids: ['endpoint-1'],
+        },
+      })
     })
   })
 })

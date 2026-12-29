@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from app.api import script_tasks as script_tasks_api
 from app.core.database import SessionLocal
 from app.main import app
 from app.models.remote_script import RemoteScriptRun, RemoteScriptTask
@@ -179,6 +180,135 @@ def test_remote_script_tasks_enforce_tenant_and_role_boundaries():
         },
     )
     assert cross_tenant_endpoint.status_code == 422
+
+
+def test_smart_group_script_tasks_fan_out_and_recheck_membership_each_interval():
+    client = TestClient(app)
+    register_tenant_admin(
+        client,
+        "group-script-owner",
+        "group-script-owner-password",
+    )
+    first_endpoint, first_credential = _enroll_endpoint(
+        client,
+        "group-script-first",
+    )
+    second_endpoint, _ = _enroll_endpoint(
+        client,
+        "group-script-second",
+    )
+    group_response = client.post(
+        "/api/v1/smart-groups",
+        json={
+            "name": "Script targets",
+            "criteria": {"platforms": ["windows"]},
+        },
+    )
+    assert group_response.status_code == 201, group_response.text
+
+    task_response = client.post(
+        "/api/v1/script-tasks",
+        json={
+            "name": "Refresh group inventory",
+            "smart_group_id": group_response.json()["id"],
+            "language": "python",
+            "script": "print('group device')",
+            "schedule_mode": "interval",
+            "interval_minutes": 15,
+            "execution_acknowledged": True,
+        },
+    )
+    assert task_response.status_code == 201, task_response.text
+    assert task_response.json()["target_type"] == "group"
+    assert task_response.json()["queued_endpoints"] == 2
+    assert task_response.json()["created_run"]["endpoint_id"] in {
+        first_endpoint,
+        second_endpoint,
+    }
+
+    first_claim_response = client.post(
+        "/api/v1/endpoint-script-runs/claim",
+        headers={"Authorization": f"Bearer {first_credential}"},
+    )
+    assert first_claim_response.status_code == 200, first_claim_response.text
+    first_claim = first_claim_response.json()["run"]
+    assert first_claim["script"] == "print('group device')"
+    completed = client.post(
+        f"/api/v1/endpoint-script-runs/{first_claim['id']}/complete",
+        headers={"Authorization": f"Bearer {first_credential}"},
+        json={
+            "claim_token": first_claim["claim_token"],
+            "outcome": "succeeded",
+            "exit_code": 0,
+        },
+    )
+    assert completed.status_code == 200, completed.text
+
+    third_endpoint, third_credential = _enroll_endpoint(
+        client,
+        "group-script-new-member",
+    )
+    with SessionLocal() as db:
+        task = db.query(RemoteScriptTask).filter_by(id=task_response.json()["id"]).one()
+        task.next_run_at = datetime(2000, 1, 1, tzinfo=UTC)
+        db.commit()
+
+    third_claim_response = client.post(
+        "/api/v1/endpoint-script-runs/claim",
+        headers={"Authorization": f"Bearer {third_credential}"},
+    )
+    assert third_claim_response.status_code == 200, third_claim_response.text
+    third_claim = third_claim_response.json()["run"]
+    assert third_claim is not None
+    assert third_claim["script"] == "print('group device')"
+    assert third_claim["id"] != first_claim["id"]
+
+    runs = client.get(
+        f"/api/v1/script-tasks/{task_response.json()['id']}/runs?limit=20",
+    )
+    assert runs.status_code == 200, runs.text
+    assert len(runs.json()) == 4
+    assert third_endpoint in {run["endpoint_id"] for run in runs.json()}
+
+
+def test_smart_group_script_fan_out_rejects_more_than_500_targets(monkeypatch):
+    client = TestClient(app)
+    register_tenant_admin(
+        client,
+        "group-script-cap-admin",
+        "group-script-cap-password",
+    )
+    group = client.post(
+        "/api/v1/smart-groups",
+        json={
+            "name": "Oversized script audience",
+            "criteria": {"platforms": ["windows"]},
+        },
+    )
+    assert group.status_code == 201, group.text
+    monkeypatch.setattr(
+        script_tasks_api,
+        "matching_group_script_endpoints",
+        lambda *_args, **_kwargs: [object()] * 501,
+    )
+
+    response = client.post(
+        "/api/v1/script-tasks",
+        json={
+            "name": "Too many targets",
+            "smart_group_id": group.json()["id"],
+            "language": "python",
+            "script": "print('bounded')",
+            "schedule_mode": "once",
+            "execution_acknowledged": True,
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "More than 500 script-ready devices match. Narrow the Smart Group."
+    )
+
 
 def test_remote_script_output_cap_prevents_unbounded_storage():
     client = TestClient(app)

@@ -3,14 +3,18 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.core.database import SessionLocal
 from app.main import app
-from app.models.smart_group import SensorExecution
 from conftest import register_tenant_admin
 
 
 def enroll_endpoint(
-    client: TestClient, platform: str, hostname: str
+    client: TestClient,
+    platform: str,
+    hostname: str,
+    *,
+    device_class: str,
+    os_version: str | None,
+    agent_version: str = "0.1.10",
 ) -> tuple[str, str]:
     enrollment = client.post("/api/v1/admin/endpoint-enrollments", json={})
     assert enrollment.status_code == 201, enrollment.text
@@ -22,169 +26,203 @@ def enroll_endpoint(
             "platform": platform,
             "installation_id": installation_id,
             "hostname": hostname,
-            "device_class": "laptop",
+            "device_class": device_class,
         },
     )
     assert exchanged.status_code == 201, exchanged.text
     endpoint_id = exchanged.json()["endpoint_id"]
-    telemetry = client.post(
+    telemetry = {
+        "hostname": hostname,
+        "installation_id": installation_id,
+        "platform": platform,
+        "device_class": device_class,
+        "battery_percentage": 42,
+        "charging": False,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "agent_version": agent_version,
+    }
+    if os_version is not None:
+        telemetry["os_version"] = os_version
+    response = client.post(
         "/api/v1/telemetry",
-        json={
-            "hostname": hostname,
-            "installation_id": installation_id,
-            "platform": platform,
-            "device_class": "laptop",
-            "battery_percentage": 42,
-            "charging": False,
-            "timestamp": datetime.now(UTC).isoformat(),
-            "agent_version": "0.1.0",
-        },
+        json=telemetry,
         headers={"Authorization": f"Bearer {exchanged.json()['credential']}"},
     )
-    assert telemetry.status_code == 200, telemetry.text
+    assert response.status_code == 200, response.text
     return endpoint_id, exchanged.json()["credential"]
 
 
-def test_smart_group_runs_fixed_sensors_and_records_typed_results():
+def test_dynamic_smart_group_uses_device_attributes_and_server_preview():
     client = TestClient(app)
-    register_tenant_admin(client, "sensor-run-admin", "sensor-run-admin-password")
-    windows_id, windows_credential = enroll_endpoint(client, "windows", "sensor-win")
-    enroll_endpoint(client, "macos", "sensor-mac")
+    register_tenant_admin(client, "dynamic-group-admin", "dynamic-group-admin-password")
+    current_windows_id, _ = enroll_endpoint(
+        client,
+        "windows",
+        "fleet-win-current",
+        device_class="laptop",
+        os_version="10.0.26100",
+    )
+    enroll_endpoint(
+        client,
+        "windows",
+        "fleet-win-older",
+        device_class="laptop",
+        os_version="10.0.19045",
+    )
+    enroll_endpoint(
+        client,
+        "windows",
+        "fleet-win-version-unreported",
+        device_class="laptop",
+        os_version=None,
+    )
+    enroll_endpoint(
+        client,
+        "macos",
+        "fleet-mac",
+        device_class="laptop",
+        os_version="15.6.1",
+    )
+    enroll_endpoint(
+        client,
+        "android",
+        "fleet-android",
+        device_class="phone",
+        os_version="15",
+        agent_version="0.1.2",
+    )
+
+    criteria = {
+        "platforms": ["windows"],
+        "device_classes": ["laptop"],
+        "name_contains": "FLEET-WIN",
+        "os_version": "10.0.26100",
+        "os_version_operator": "gte",
+        "battery_min": 30,
+        "battery_max": 60,
+        "charging": False,
+    }
+    preview = client.post(
+        "/api/v1/smart-groups/preview",
+        json={"criteria": criteria},
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["matching_endpoint_count"] == 1
+    assert preview.json()["script_eligible_endpoint_count"] == 1
+    assert preview.json()["members_missing_os_version"] == 1
+    assert preview.json()["matching_endpoints"][0]["id"] == current_windows_id
+    assert preview.json()["matching_endpoints"][0]["os_version"] == "10.0.26100"
 
     created = client.post(
         "/api/v1/smart-groups",
-        json={
-            "name": "Laptop checks",
-            "criteria": {"platforms": ["windows", "macos"], "battery_min": 20},
-            "sensor_ids": ["os_version", "uptime_seconds"],
-        },
+        json={"name": "Current Windows laptops", "criteria": criteria},
     )
     assert created.status_code == 201, created.text
-    assert created.json()["matching_endpoint_count"] == 2
-    explicit = client.post(
+    assert created.json()["matching_endpoint_count"] == 1
+    assert created.json()["script_eligible_endpoint_count"] == 1
+    assert "sensor_ids" not in created.json()
+
+
+def test_smart_group_include_exclude_and_cross_platform_membership():
+    client = TestClient(app)
+    register_tenant_admin(client, "group-override-admin", "group-override-password")
+    windows_id, _ = enroll_endpoint(
+        client,
+        "windows",
+        "target-windows",
+        device_class="laptop",
+        os_version="10.0.26100",
+    )
+    excluded_windows_id, _ = enroll_endpoint(
+        client,
+        "windows",
+        "excluded-windows",
+        device_class="laptop",
+        os_version="10.0.19045",
+    )
+    mac_id, _ = enroll_endpoint(
+        client,
+        "macos",
+        "target-macos",
+        device_class="laptop",
+        os_version="15.6.1",
+        agent_version="0.1.11",
+    )
+    android_id, _ = enroll_endpoint(
+        client,
+        "android",
+        "target-android",
+        device_class="phone",
+        os_version="15",
+        agent_version="0.1.2",
+    )
+
+    response = client.post(
         "/api/v1/smart-groups",
         json={
-            "name": "Selected Windows endpoint",
-            "criteria": {"platforms": ["windows"], "endpoint_ids": [windows_id]},
-            "sensor_ids": ["uptime_seconds"],
+            "name": "Selected devices",
+            "criteria": {
+                "platforms": ["windows", "macos", "android"],
+                "endpoint_ids": [windows_id, mac_id, android_id],
+                "excluded_endpoint_ids": [excluded_windows_id],
+            },
         },
     )
-    assert explicit.status_code == 201, explicit.text
-    assert explicit.json()["matching_endpoint_count"] == 1
-
-    queued = client.post(f"/api/v1/smart-groups/{created.json()['id']}/run")
-    assert queued.status_code == 200, queued.text
-    assert queued.json() == {"queued_endpoints": 2, "queued_sensors": 4}
-    repeated = client.post(f"/api/v1/smart-groups/{created.json()['id']}/run")
-    assert repeated.status_code == 200, repeated.text
-    assert repeated.json() == {"queued_endpoints": 0, "queued_sensors": 0}
-
-    headers = {"Authorization": f"Bearer {windows_credential}"}
-    claimed = client.post("/api/v1/endpoint-sensors/claim", headers=headers)
-    assert claimed.status_code == 200, claimed.text
-    sensor = claimed.json()["sensor"]
-    assert sensor["sensor_id"] in {"os_version", "uptime_seconds"}
-
-    value = "Windows Test" if sensor["sensor_id"] == "os_version" else 321
-    invalid_value = 321 if sensor["sensor_id"] == "os_version" else "not an integer"
-    invalid_shape = client.post(
-        f"/api/v1/endpoint-sensors/{sensor['id']}/report",
-        headers=headers,
-        json={
-            "claim_token": sensor["claim_token"],
-            "value": {"command": "not supported"},
-        },
-    )
-    assert invalid_shape.status_code == 422
-    invalid_report = client.post(
-        f"/api/v1/endpoint-sensors/{sensor['id']}/report",
-        headers=headers,
-        json={"claim_token": sensor["claim_token"], "value": invalid_value},
-    )
-    assert invalid_report.status_code == 422
-    reported = client.post(
-        f"/api/v1/endpoint-sensors/{sensor['id']}/report",
-        headers=headers,
-        json={"claim_token": sensor["claim_token"], "value": value},
-    )
-    assert reported.status_code == 200, reported.text
-    assert reported.json() == {"status": "completed"}
-
-    listed = client.get("/api/v1/smart-groups")
-    assert listed.status_code == 200, listed.text
-    group_row = next(row for row in listed.json() if row["id"] == created.json()["id"])
-    result = next(
-        run for run in group_row["recent_executions"] if run["id"] == sensor["id"]
-    )
-    assert result["result"] == {"value": value}
-    assert result["status"] == "completed"
-
-
-def test_smart_group_rejects_unapproved_sensor_and_cross_tenant_endpoint():
-    client = TestClient(app)
-    register_tenant_admin(client, "sensor-scope-admin", "sensor-scope-admin-password")
-    other_client = TestClient(app)
-    register_tenant_admin(
-        other_client, "sensor-other-admin", "sensor-other-admin-password"
-    )
-    other_endpoint_id, _ = enroll_endpoint(other_client, "windows", "other-workspace")
-
-    payload = {
-        "name": "Invalid target",
-        "criteria": {"platforms": ["windows"], "endpoint_ids": [other_endpoint_id]},
-        "sensor_ids": ["os_version"],
+    assert response.status_code == 201, response.text
+    assert response.json()["matching_endpoint_count"] == 3
+    assert response.json()["script_eligible_endpoint_count"] == 2
+    assert {item["id"] for item in response.json()["matching_endpoints"]} == {
+        windows_id,
+        mac_id,
+        android_id,
     }
-    cross_tenant = client.post("/api/v1/smart-groups", json=payload)
+
+
+def test_smart_groups_reject_bad_versions_cross_tenant_targets_and_sensor_writes():
+    client = TestClient(app)
+    register_tenant_admin(client, "group-scope-admin", "group-scope-password")
+    other_client = TestClient(app)
+    register_tenant_admin(other_client, "group-other-admin", "group-other-password")
+    other_endpoint_id, _ = enroll_endpoint(
+        other_client,
+        "windows",
+        "other-workspace",
+        device_class="laptop",
+        os_version="10.0.26100",
+    )
+
+    bad_version = client.post(
+        "/api/v1/smart-groups/preview",
+        json={
+            "criteria": {
+                "platforms": ["windows"],
+                "os_version": "Windows 11",
+                "os_version_operator": "gte",
+            }
+        },
+    )
+    assert bad_version.status_code == 422
+
+    cross_tenant = client.post(
+        "/api/v1/smart-groups",
+        json={
+            "name": "Cross-tenant target",
+            "criteria": {
+                "platforms": ["windows"],
+                "excluded_endpoint_ids": [other_endpoint_id],
+            },
+        },
+    )
     assert cross_tenant.status_code == 422
 
-    payload["criteria"] = {"platforms": ["windows"]}
-    payload["sensor_ids"] = ["powershell"]
-    unsupported_sensor = client.post("/api/v1/smart-groups", json=payload)
-    assert unsupported_sensor.status_code == 422
-
-    assert client.get("/api/v1/smart-groups").json() == []
-
-
-def test_sensor_claim_token_fences_expired_claims():
-    client = TestClient(app)
-    register_tenant_admin(client, "sensor-lease-admin", "sensor-lease-admin-password")
-    _, credential = enroll_endpoint(client, "windows", "lease-win")
-    created = client.post(
+    retired_sensor_write = client.post(
         "/api/v1/smart-groups",
         json={
-            "name": "Lease checks",
+            "name": "Sensor group",
             "criteria": {"platforms": ["windows"]},
-            "sensor_ids": ["uptime_seconds"],
+            "sensor_ids": ["os_version"],
         },
     )
-    assert created.status_code == 201, created.text
-    assert (
-        client.post(f"/api/v1/smart-groups/{created.json()['id']}/run").status_code
-        == 200
-    )
-    headers = {"Authorization": f"Bearer {credential}"}
-    first_claim = client.post("/api/v1/endpoint-sensors/claim", headers=headers).json()[
-        "sensor"
-    ]
-    with SessionLocal() as db:
-        execution = db.get(SensorExecution, first_claim["id"])
-        execution.lease_expires_at = datetime(2000, 1, 1, tzinfo=UTC)
-        db.commit()
-
-    second_claim = client.post(
-        "/api/v1/endpoint-sensors/claim", headers=headers
-    ).json()["sensor"]
-    assert second_claim["id"] == first_claim["id"]
-    assert second_claim["claim_token"] != first_claim["claim_token"]
-    stale_report = client.post(
-        f"/api/v1/endpoint-sensors/{first_claim['id']}/report",
-        headers=headers,
-        json={"claim_token": first_claim["claim_token"], "value": 1},
-    )
-    assert stale_report.status_code == 409
-    valid_report = client.post(
-        f"/api/v1/endpoint-sensors/{second_claim['id']}/report",
-        headers=headers,
-        json={"claim_token": second_claim["claim_token"], "value": 1},
-    )
-    assert valid_report.status_code == 200, valid_report.text
+    assert retired_sensor_write.status_code == 422
+    assert client.get("/api/v1/smart-groups/catalog").status_code == 405
+    assert client.get("/api/v1/smart-groups").json() == []

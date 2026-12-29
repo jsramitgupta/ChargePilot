@@ -1,4 +1,5 @@
 from datetime import datetime
+from app.core.os_version import normalize_os_version
 from uuid import UUID
 
 from typing import Literal
@@ -42,6 +43,7 @@ class TelemetryPayload(BaseModel):
     installation_id: UUID | None = None
     platform: Literal["windows", "macos", "android", "ios"] = "windows"
     device_class: Literal["laptop", "desktop", "phone", "tablet"] | None = None
+    os_version: str | None = Field(default=None, min_length=1, max_length=64)
     ip_address: str | None = Field(default=None, min_length=7, max_length=64)
     battery_percentage: int = Field(ge=0, le=100)
     charging: bool
@@ -57,6 +59,16 @@ class TelemetryPayload(BaseModel):
         if value is not None and value.int in {0, (1 << 128) - 1}:
             raise ValueError("hardware_uuid must be a valid, non-placeholder hardware UUID.")
         return value
+
+    @field_validator("os_version")
+    @classmethod
+    def validate_os_version(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return normalize_os_version(value)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
 
     @model_validator(mode="after")
     def validate_device_class(self) -> "TelemetryPayload":

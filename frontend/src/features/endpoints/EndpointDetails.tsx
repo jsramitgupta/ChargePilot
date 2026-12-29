@@ -18,13 +18,13 @@ export function EndpointDetailsPanel({
   details,
   isLoading,
   error,
-  canRunChecks,
+  canManageGroups,
   onClose,
 }: {
   details: EndpointDetails | undefined
   isLoading: boolean
   error: Error | null
-  canRunChecks: boolean
+  canManageGroups: boolean
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
@@ -95,20 +95,19 @@ export function EndpointDetailsPanel({
         <p className="text-sm text-[var(--muted)]">Latest device state and reporting history</p>
       </div>
 
-      {canRunChecks && details.tenant_id && details.enabled && details.installation_id
-        && (details.platform === 'windows' || details.platform === 'macos') && (
+      {canManageGroups && details.tenant_id && details.enabled && details.installation_id && (
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--line)] bg-[var(--surface-muted)] p-4" aria-labelledby="endpoint-actions-title">
           <div className="min-w-0">
-            <h3 id="endpoint-actions-title" className="font-semibold text-[var(--ink)]">Run checks on this device</h3>
+            <h3 id="endpoint-actions-title" className="font-semibold text-[var(--ink)]">Add this device to a group</h3>
             <p className="mt-1 max-w-2xl text-sm leading-5 text-[var(--muted)]">
-              Choose approved, read-only system checks for this Windows or macOS device. The agent runs fixed checks; pasted PowerShell or Python code is not sent or executed.
+              Start a Smart Group with this device included, then use its reported characteristics to refine membership and target scripts.
             </p>
           </div>
           <NavLink
             className="btn-secondary shrink-0"
             to={`/smart-groups?endpoint_id=${encodeURIComponent(details.id)}&tenant_id=${encodeURIComponent(details.tenant_id)}`}
           >
-            Choose checks
+            Create group
           </NavLink>
         </section>
       )}
@@ -156,6 +155,7 @@ export function EndpointDetailsPanel({
             <dt className="text-[var(--muted)]">Last report</dt><dd className="text-[var(--ink)]">{formatTimestampWithSeconds(details.last_seen_at)}</dd>
             <dt className="text-[var(--muted)]">Report target</dt><dd className="text-[var(--ink)]">Every {details.reporting_interval_minutes} minutes</dd>
             <dt className="text-[var(--muted)]">Agent version</dt><dd className="text-[var(--ink)]">{details.agent_version ?? 'Unknown'}</dd>
+            <dt className="text-[var(--muted)]">OS version</dt><dd className="text-[var(--ink)]">{details.os_version ?? 'Not reported'}</dd>
             <dt className="text-[var(--muted)]">Network address</dt><dd className="break-all text-[var(--ink)]">{details.ip_address ?? 'Not reported'}</dd>
             <dt className="text-[var(--muted)]">Installation ID</dt><dd className="break-all font-mono text-xs text-[var(--ink)]">{details.installation_id ?? details.hardware_uuid ?? 'Pending agent update'}</dd>
             <dt className="text-[var(--muted)]">Automation</dt><dd className="text-[var(--ink)]">{details.automation_enabled ? details.automation_available ? 'Enabled · fresh report' : 'Enabled · waiting for a fresh report' : 'Paused'}</dd>

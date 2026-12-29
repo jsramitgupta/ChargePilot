@@ -52,9 +52,10 @@ before trying another enrollment token.
 
 Each report contains the non-unique model label, battery percentage, charging
 state, optional AC connection state, current observation timestamp, platform,
-random installation ID, device class, and app version. It does not send a
-serial number, hardware ID, phone number, location, IP address, or personal
-Android device name. Admins can change the display label on the Endpoints page.
+random installation ID, device class, numeric OS version, and app version. It
+does not send a serial number, hardware ID, phone number, location, IP address,
+or personal Android device name. Admins can change the display label on the
+Endpoints page.
 If Android cannot provide a valid battery reading, no sample is sent.
 
 WorkManager respects network availability, Doze, and system scheduling. Its

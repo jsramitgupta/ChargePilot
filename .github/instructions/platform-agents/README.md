@@ -47,13 +47,14 @@ Key rules to preserve:
 - endpoint agents never control Tuya switches. Enrolled Windows/macOS agents
   can receive only the fixed, user-opted-in shutdown request after the mapped
   switch is confirmed off; Windows has a local cancellation countdown and
-  macOS requires local confirmation. They can also claim tenant-scoped fixed
-  read-only sensors from Smart Groups. Separately, tenant-admin-authorized
-  remote PowerShell/Python tasks are supported from agent version 0.1.10;
-  scripts run unsandboxed as the Windows service account or signed-in macOS
-  user. Windows sensors and scripts run in its service; macOS sensors and
-  scripts require the CLI or an open, reporting menu-bar app in a signed-in
-  user session.
+  macOS requires local confirmation. Fixed Smart Group sensor assignments
+  are retired; the compatibility claim/report routes remain, but the
+  `20261230_dynamic_smart_groups.sql` migration disables assignments and
+  cancels queued work. Separately, tenant-admin-authorized remote
+  PowerShell/Python tasks are supported from agent version 0.1.10; scripts
+  run unsandboxed as the Windows service account or signed-in macOS user.
+  Windows scripts run in its service; macOS scripts require the CLI or an
+  open, reporting menu-bar app in a signed-in user session.
 - tenant boundaries and bearer-token assignment remain enforced by the server
 - New Windows installs use the universal tenant-bound enrollment token and
   per-install credential; existing Windows installs can retain the

@@ -16,13 +16,14 @@ cloud app directly into the device LAN.
 
 ## Remote Linux validation host
 
-The user has authorized validation on the deployed Linux server at
-`rootuser@192.168.1.21`. When a task requires checking Linux-specific shell
-behavior, Docker, or the k3s cluster, the agent may connect with SSH using the
-existing local SSH key or SSH configuration:
+For user-authorized validation on the deployed Linux server, configure a
+local SSH alias named `chargepilot-k3s` in `~/.ssh/config`. Keep its actual
+hostname/IP and identity details out of this repository. When a task requires
+checking Linux-specific shell behavior, Docker, or the k3s cluster, connect
+with the existing local SSH key or SSH configuration:
 
 ```bash
-ssh rootuser@192.168.1.21
+ssh chargepilot-k3s
 ```
 
 Use the host for task-relevant validation only. Prefer read-only inspection
@@ -332,7 +333,7 @@ serve supported agent binaries publicly.
      --namespace chargepilot \
      --from-env-file="$TOKEN_FILE" \
      --dry-run=client -o yaml |
-     ssh -o BatchMode=yes rootuser@192.168.1.21 \
+     ssh -o BatchMode=yes chargepilot-k3s \
        'sudo -n kubectl apply -f -'
    ```
 3. Create Docker Hub read-only pull tokens and the
@@ -386,7 +387,7 @@ serve supported agent binaries publicly.
      --type=kubernetes.io/dockerconfigjson \
      --from-file=.dockerconfigjson="$DOCKER_CONFIG_DIR/config.json" \
      --dry-run=client -o yaml |
-     ssh -o BatchMode=yes rootuser@192.168.1.21 \
+     ssh -o BatchMode=yes chargepilot-k3s \
        'sudo -n kubectl apply -f -'
    ```
 
@@ -882,22 +883,30 @@ The matching rollback script removes queued command/audit state and converts
 back up first. Do not rely on startup `create_all()` to expand the existing
 PostgreSQL mapping constraint.
 
-Smart Groups and fixed read-only sensors add the
-`smart_groups`, `sensor_assignments`, and `sensor_executions` tables. For an
-existing PostgreSQL deployment:
+The original Smart Groups migration adds the `smart_groups`,
+`sensor_assignments`, and `sensor_executions` tables. Those tables remain for
+compatibility and history; the fixed sensor catalog and run workflow are
+retired. For an existing PostgreSQL deployment, apply the dynamic Smart Groups
+migration after the remote-script migration:
 
 1. Back up PostgreSQL and test both scripts against a restored copy.
-2. Apply `deploy/migrations/20261028_smart_groups_sensors.sql` through the
-   private database service before deploying the updated API.
-3. Deploy the API, frontend, and Windows/macOS agents together; verify an
-   endpoint can claim and report a fixed sensor result.
+2. Apply `deploy/migrations/20261230_dynamic_smart_groups.sql` through the
+   private database service before deploying the updated API. It adds endpoint
+   OS-version fields and group-targeted script task fields, changes the active
+   run index to task-plus-endpoint, disables sensor assignments, and cancels
+   queued/claimed sensor executions without deleting their history.
+3. Deploy the API and frontend. Release updated endpoint agents so their
+   telemetry includes numeric OS-version values; devices without that optional
+   field cannot match OS-version criteria.
 
-The matching rollback script is
-`deploy/migrations/20261028_smart_groups_sensors_rollback.sql` and drops all
-groups, assignments, and results.
-Stop using the feature and preserve the database backup before rollback.
-Startup `create_all()` creates these tables only on a fresh database and does
-not replace the migration for an existing schema.
+The rollback script is
+`deploy/migrations/20261230_dynamic_smart_groups_rollback.sql`. Before
+rollback, delete group-targeted script tasks and new Smart Groups that have no
+legacy sensor assignments. The script restores assignment and queued/claimed
+execution state from migration backup tables, then removes the dynamic
+columns. Preserve the database backup and test both directions against a
+restored copy. Do not rely on startup `create_all()` to upgrade an existing
+PostgreSQL schema.
 
 Remote script tasks add `remote_script_tasks`, `remote_script_runs`, and
 `remote_script_outputs`. For an existing PostgreSQL deployment:

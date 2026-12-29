@@ -166,6 +166,7 @@ object AgentApi {
                 "device_class",
                 if (context.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone",
             )
+            .put("os_version", Build.VERSION.RELEASE)
             .put("battery_percentage", reading.percentage)
             .put("charging", reading.charging)
             .put("timestamp", Instant.now().toString())

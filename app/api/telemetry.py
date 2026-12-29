@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.os_version import os_version_sort_key
 from app.core.authorization import get_authenticated_user, is_super_admin_user
 from app.core.config import settings
 from app.models.endpoint import Endpoint
@@ -178,6 +179,9 @@ async def receive_telemetry(
         endpoint.ac_connected = payload.ac_connected
         endpoint.last_seen_at = timestamp
         endpoint.agent_version = payload.agent_version
+        if payload.os_version is not None:
+            endpoint.os_version = payload.os_version
+            endpoint.os_version_key = os_version_sort_key(payload.os_version)
         endpoint.enabled = True
 
     if is_newer_snapshot:

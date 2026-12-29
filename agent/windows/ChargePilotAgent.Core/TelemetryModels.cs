@@ -9,6 +9,7 @@ public sealed record TelemetryReading(
     bool Charging,
     bool AcConnected,
     DateTimeOffset Timestamp,
+    string? OsVersion = null,
     SystemMetrics? SystemMetrics = null);
 
 public sealed record DiskUsage(
@@ -35,6 +36,7 @@ public sealed record TelemetryRequest(
     [property: JsonPropertyName("installation_id")] Guid InstallationId,
     [property: JsonPropertyName("platform")] string Platform,
     [property: JsonPropertyName("device_class")] string DeviceClass,
+    [property: JsonPropertyName("os_version")] string? OsVersion,
     [property: JsonPropertyName("system_metrics")] SystemMetrics? SystemMetrics)
 {
     public static TelemetryRequest From(AgentOptions options, TelemetryReading reading) =>
@@ -50,6 +52,7 @@ public sealed record TelemetryRequest(
             options.InstallationId,
             "windows",
             options.DeviceClass,
+            reading.OsVersion,
             reading.SystemMetrics);
 }
 

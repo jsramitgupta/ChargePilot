@@ -34,7 +34,8 @@ reusable 24-hour bearer token described below.
 - required: `hostname`, `battery_percentage` (0–100), `charging`, `timestamp`,
   and `agent_version`
 - optional: `hardware_uuid`, `installation_id`, `platform` (defaults to
-  `windows`), `device_class`, `ip_address`, `ac_connected`, and `system_metrics`
+  `windows`), `device_class`, numeric dot-separated `os_version`, `ip_address`,
+  `ac_connected`, and `system_metrics`
 - Existing Windows installations retain the `hardware_uuid` and shared-token
   behavior during migration; new installations on all four platforms exchange
   a reusable enrollment token for a backend endpoint ID and installation UUID
@@ -72,6 +73,16 @@ stored with battery readings for 30 days. Tenant-scoped
 `GET /api/v1/endpoints/{endpoint_id}/details` returns endpoint identity,
 status, cadence, mappings, and up to 100 recent samples for the React details
 panel.
+
+The optional `os_version` value contains one to eight numeric,
+dot-separated components. Agent sources report the native platform version;
+older installed agents remain compatible but cannot match OS-version Smart
+Group criteria until updated. The backend stores a padded sortable key with
+the display value. Smart Groups evaluate current tenant-scoped endpoint
+snapshots and can include any of the four platforms. The legacy fixed-sensor
+assignment workflow is retired; its records and agent routes remain for
+compatibility while the reviewed migration disables assignments and cancels
+queued or claimed sensor executions.
 
 ## Goals and guardrails
 

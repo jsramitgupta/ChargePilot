@@ -53,6 +53,7 @@ private struct TelemetryRequest: Encodable {
     let acConnected: Bool?
     let timestamp: String
     let agentVersion: String
+    let osVersion: String
     let systemMetrics: SystemMetrics
 
     enum CodingKeys: String, CodingKey {
@@ -65,6 +66,7 @@ private struct TelemetryRequest: Encodable {
         case acConnected = "ac_connected"
         case timestamp
         case agentVersion = "agent_version"
+        case osVersion = "os_version"
         case systemMetrics = "system_metrics"
     }
 }
@@ -541,6 +543,10 @@ struct ChargePilotAgent {
             acConnected: reading.acConnected,
             timestamp: ISO8601DateFormatter().string(from: Date()),
             agentVersion: agentVersion,
+            osVersion: {
+                let version = ProcessInfo.processInfo.operatingSystemVersion
+                return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+            }(),
             systemMetrics: SystemMetricsReader.read()
         )
         let responseData = try await postAccepted(

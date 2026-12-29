@@ -1,13 +1,21 @@
 import hashlib
 import hmac
+import json
 import secrets
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.endpoint import Endpoint
 from app.models.remote_script import RemoteScriptOutput, RemoteScriptRun, RemoteScriptTask
+from app.models.smart_group import SmartGroup
+from app.services.endpoint_eligibility import endpoint_supports_remote_scripts
 from app.services.local_key_service import decrypt_sensitive_text
+from app.services.sensor_service import (
+    endpoint_matches_criteria,
+    matching_group_script_endpoints,
+)
 
 SCRIPT_MAX_BYTES = 32 * 1024
 SCRIPT_OUTPUT_MAX_BYTES = 256 * 1024
@@ -50,6 +58,7 @@ def create_run(
     db: Session,
     task: RemoteScriptTask,
     *,
+    endpoint_id: str | None = None,
     now: datetime | None = None,
 ) -> RemoteScriptRun:
     current_time = now or datetime.now(UTC)
@@ -62,10 +71,16 @@ def create_run(
     if locked_task is None:
         raise RemoteScriptConflict("This script task no longer exists.")
     task = locked_task
+    target_endpoint_id = endpoint_id or task.endpoint_id
+    if target_endpoint_id is None:
+        raise RemoteScriptConflict("A group run must identify its target endpoint.")
+    if task.smart_group_id is None and target_endpoint_id != task.endpoint_id:
+        raise RemoteScriptConflict("This endpoint is not the task's assigned target.")
     has_active_run = (
         db.query(RemoteScriptRun.id)
         .filter(
             RemoteScriptRun.task_id == task.id,
+            RemoteScriptRun.endpoint_id == target_endpoint_id,
             RemoteScriptRun.status.in_(ACTIVE_SCRIPT_RUN_STATUSES),
         )
         .first()
@@ -77,7 +92,7 @@ def create_run(
     run = RemoteScriptRun(
         tenant_id=task.tenant_id,
         task_id=task.id,
-        endpoint_id=task.endpoint_id,
+        endpoint_id=target_endpoint_id,
         run_number=task.next_run_number,
         status="queued",
         created_at=current_time,
@@ -87,6 +102,51 @@ def create_run(
     task.updated_at = current_time
     db.add(run)
     return run
+
+
+def create_group_runs(
+    db: Session,
+    task: RemoteScriptTask,
+    endpoints: list[Endpoint],
+    *,
+    now: datetime | None = None,
+) -> list[RemoteScriptRun]:
+    if task.smart_group_id is None or task.endpoint_id is not None:
+        raise RemoteScriptConflict("This task is not assigned to a Smart Group.")
+    if not endpoints:
+        return []
+    runs: list[RemoteScriptRun] = []
+    for endpoint in endpoints:
+        if (
+            endpoint.tenant_id != task.tenant_id
+            or not endpoint_supports_remote_scripts(endpoint)
+        ):
+            continue
+        try:
+            runs.append(create_run(db, task, endpoint_id=endpoint.id, now=now))
+        except RemoteScriptConflict as error:
+            if str(error) != "A run for this task is already in progress.":
+                raise
+    return runs
+
+
+def group_script_endpoints(
+    db: Session,
+    task: RemoteScriptTask,
+) -> tuple[SmartGroup, list[Endpoint]]:
+    if task.smart_group_id is None:
+        raise RemoteScriptConflict("This task is not assigned to a Smart Group.")
+    group = (
+        db.query(SmartGroup)
+        .filter(
+            SmartGroup.id == task.smart_group_id,
+            SmartGroup.tenant_id == task.tenant_id,
+        )
+        .first()
+    )
+    if group is None:
+        raise RemoteScriptConflict("The target Smart Group is no longer available.")
+    return group, matching_group_script_endpoints(db, group, limit=501)
 
 
 def _advance_interval_task(
@@ -116,7 +176,11 @@ def _expire_stale_runs(db: Session, endpoint_id: str, now: datetime) -> None:
         run.status = "expired"
         run.completed_at = now
         task = db.query(RemoteScriptTask).filter(RemoteScriptTask.id == run.task_id).first()
-        if task is not None and task.schedule_mode == "interval":
+        if (
+            task is not None
+            and task.endpoint_id is not None
+            and task.schedule_mode == "interval"
+        ):
             task.next_run_at = now
 
     stale_claimed_runs = (
@@ -151,7 +215,7 @@ def _expire_stale_runs(db: Session, endpoint_id: str, now: datetime) -> None:
         run.lease_expires_at = None
         run.claim_token_hash = None
         task = db.query(RemoteScriptTask).filter(RemoteScriptTask.id == run.task_id).first()
-        if task is not None:
+        if task is not None and task.endpoint_id is not None:
             _advance_interval_task(task, now=now)
 
 
@@ -173,12 +237,30 @@ def claim_next_run(
     current_time = now or datetime.now(UTC)
     _expire_stale_runs(db, endpoint.id, current_time)
     db.flush()
+    if not endpoint_supports_remote_scripts(endpoint):
+        unsupported_runs = (
+            db.query(RemoteScriptRun)
+            .filter(
+                RemoteScriptRun.endpoint_id == endpoint.id,
+                RemoteScriptRun.status == "queued",
+            )
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+        for run in unsupported_runs:
+            run.status = "cancelled"
+            run.error = "Update the endpoint agent to version 0.1.10 or later."
+            run.completed_at = current_time
+        return None
 
     due_tasks = (
         db.query(RemoteScriptTask)
         .filter(
-            RemoteScriptTask.endpoint_id == endpoint.id,
             RemoteScriptTask.tenant_id == endpoint.tenant_id,
+            or_(
+                RemoteScriptTask.endpoint_id == endpoint.id,
+                RemoteScriptTask.smart_group_id.is_not(None),
+            ),
             RemoteScriptTask.schedule_mode == "interval",
             RemoteScriptTask.enabled.is_(True),
             RemoteScriptTask.next_run_at.is_not(None),
@@ -190,53 +272,99 @@ def claim_next_run(
         .all()
     )
     for task in due_tasks:
-        try:
-            create_run(db, task, now=current_time)
-        except RemoteScriptConflict:
-            continue
-        if task.interval_minutes is not None:
-            task.next_run_at = current_time + timedelta(minutes=task.interval_minutes)
+        if task.smart_group_id is not None:
+            try:
+                _, members = group_script_endpoints(db, task)
+            except RemoteScriptConflict as error:
+                group_error = str(error)[:255]
+                members = []
+            else:
+                group_error = None
+            if group_error is not None:
+                task.schedule_error = group_error
+            elif len(members) > 500:
+                task.schedule_error = (
+                    "More than 500 script-ready devices match. Narrow the Smart Group."
+                )
+            else:
+                runs = create_group_runs(db, task, members, now=current_time)
+                task.schedule_error = (
+                    None
+                    if runs or members
+                    else "No script-ready devices currently match this Smart Group."
+                )
+            if task.interval_minutes is not None:
+                task.next_run_at = current_time + timedelta(
+                    minutes=task.interval_minutes
+                )
+            task.updated_at = current_time
+        else:
+            try:
+                create_run(db, task, endpoint_id=endpoint.id, now=current_time)
+            except RemoteScriptConflict:
+                continue
+            if task.interval_minutes is not None:
+                task.next_run_at = current_time + timedelta(
+                    minutes=task.interval_minutes
+                )
 
     db.flush()
-    run = (
-        db.query(RemoteScriptRun)
-        .filter(
-            RemoteScriptRun.endpoint_id == endpoint.id,
-            RemoteScriptRun.tenant_id == endpoint.tenant_id,
-            RemoteScriptRun.status == "queued",
-            RemoteScriptRun.expires_at > current_time,
+    for _ in range(25):
+        run = (
+            db.query(RemoteScriptRun)
+            .filter(
+                RemoteScriptRun.endpoint_id == endpoint.id,
+                RemoteScriptRun.tenant_id == endpoint.tenant_id,
+                RemoteScriptRun.status == "queued",
+                RemoteScriptRun.expires_at > current_time,
+            )
+            .order_by(RemoteScriptRun.created_at.asc())
+            .with_for_update(skip_locked=True)
+            .first()
         )
-        .order_by(RemoteScriptRun.created_at.asc())
-        .with_for_update(skip_locked=True)
-        .first()
-    )
-    if run is None:
-        return None
-
-    task = (
-        db.query(RemoteScriptTask)
-        .filter(
-            RemoteScriptTask.id == run.task_id,
-            RemoteScriptTask.tenant_id == endpoint.tenant_id,
-            RemoteScriptTask.endpoint_id == endpoint.id,
+        if run is None:
+            return None
+        task = (
+            db.query(RemoteScriptTask)
+            .filter(
+                RemoteScriptTask.id == run.task_id,
+                RemoteScriptTask.tenant_id == endpoint.tenant_id,
+            )
+            .with_for_update()
+            .first()
         )
-        .with_for_update()
-        .first()
-    )
-    if task is None:
-        run.status = "cancelled"
-        run.completed_at = current_time
-        return None
-    if run.cancel_requested_at is not None:
-        run.status = "cancelled"
-        run.completed_at = current_time
-        return None
+        if task is None:
+            run.status = "cancelled"
+            run.completed_at = current_time
+            continue
+        if task.endpoint_id is not None:
+            still_targeted = task.endpoint_id == endpoint.id
+        else:
+            group = (
+                db.query(SmartGroup)
+                .filter(
+                    SmartGroup.id == task.smart_group_id,
+                    SmartGroup.tenant_id == endpoint.tenant_id,
+                )
+                .first()
+            )
+            still_targeted = group is not None and endpoint_matches_criteria(
+                endpoint,
+                json.loads(group.criteria_json),
+            )
+        if not still_targeted or run.cancel_requested_at is not None:
+            run.status = "cancelled"
+            run.completed_at = current_time
+            continue
 
-    claim_token = secrets.token_urlsafe(32)
-    run.status = "claimed"
-    run.claim_token_hash = hashlib.sha256(claim_token.encode("ascii")).hexdigest()
-    run.lease_expires_at = current_time + timedelta(seconds=SCRIPT_RUN_LEASE_SECONDS)
-    return run, claim_token, decrypt_sensitive_text(task.script_ciphertext)
+        claim_token = secrets.token_urlsafe(32)
+        run.status = "claimed"
+        run.claim_token_hash = hashlib.sha256(claim_token.encode("ascii")).hexdigest()
+        run.lease_expires_at = current_time + timedelta(
+            seconds=SCRIPT_RUN_LEASE_SECONDS
+        )
+        return run, claim_token, decrypt_sensitive_text(task.script_ciphertext)
+    return None
 
 
 def require_valid_claim(
@@ -367,7 +495,7 @@ def complete_run(
         .with_for_update()
         .first()
     )
-    if task is not None:
+    if task is not None and task.endpoint_id is not None:
         _advance_interval_task(task, now=current_time)
 
 
@@ -375,6 +503,7 @@ def serialize_run(run: RemoteScriptRun) -> dict[str, object]:
     return {
         "id": run.id,
         "task_id": run.task_id,
+        "endpoint_id": run.endpoint_id,
         "run_number": run.run_number,
         "status": run.status,
         "exit_code": run.exit_code,

@@ -18,6 +18,7 @@ internal sealed class WindowsTelemetryReader
             battery.Charging,
             battery.AcConnected,
             DateTimeOffset.UtcNow,
+            Environment.OSVersion.Version.ToString(),
             ReadSystemMetrics());
     }
 

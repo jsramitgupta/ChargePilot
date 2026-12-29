@@ -49,21 +49,24 @@ allow-list, freshness, tenant ownership, mapping state, hysteresis, and
 cooldown before any command. See
 [platform-agents/README.md](platform-agents/README.md).
 
-The same enrolled agents can claim a bounded, tenant-scoped sensor execution
-from Smart Groups. The server sends only a fixed sensor ID, never script or
-shell text; native Windows and Swift readers return typed read-only values.
-Windows runs the collector in its service session. The macOS collector runs
-only while its menu-bar app or CLI agent is active in a signed-in user session.
-From endpoint details, managers can open a preselected one-device Smart Group
-to choose and queue these checks. Mapped switch controls use the existing
-authenticated device-state API and durable connector queue; neither path
-accepts user-provided PowerShell or Python code. Separately, tenant admins and
-Super Admins can create encrypted, endpoint-scoped PowerShell/Python tasks
-through the remote script API. That task system has leased runs, cancellation,
-bounded output, and server-side repeating schedules; it does not alter the
-fixed Smart Group sensor contract. Scripts are not sandboxed: Windows uses
-the service account (normally LocalSystem) and macOS uses the signed-in user
-while the CLI runs or the menu-bar app is open and reporting is active.
+Smart Groups dynamically evaluate tenant-scoped platform, device-class,
+numeric OS-version, display-name, battery, charging, and explicit
+inclusion/exclusion criteria against enrolled endpoint state. Windows,
+macOS, Android, and iOS endpoints can be members; the group preview separates
+membership from script eligibility. The former fixed sensor catalog and run
+workflow are retired. Compatibility tables and agent routes remain, while the
+`20261230_dynamic_smart_groups.sql` migration disables assignments and cancels
+queued or claimed sensor work.
+
+Tenant admins and Super Admins can target one eligible endpoint or a Smart
+Group with encrypted PowerShell/Python tasks. One-time tasks fan out to the
+current eligible members; repeating tasks reevaluate membership each interval.
+The task system has endpoint-bound leases, current-membership checks before
+claim, cancellation, bounded output, and a 500-endpoint fan-out limit. Scripts
+are not sandboxed: Windows uses the service account (normally LocalSystem) and
+macOS uses the signed-in user while the CLI runs or the menu-bar app is open
+and reporting is active. Mapped switch controls use the existing authenticated
+device-state API and durable connector queue.
 
 A second local onboarding path also exists:
 
@@ -100,15 +103,15 @@ The HTTP API modules are in `app/api/`:
 - `events.py` — tenant-scoped event retrieval and pagination
 - `mappings.py` — mapping CRUD
 - `endpoints.py` — endpoint management, agent config, and readings
-- `smart_groups.py` — Smart Group CRUD, fixed sensor catalog, bounded
-  endpoint-sensor claims, and typed result reports
+- `smart_groups.py` — dynamic Smart Group criteria, membership preview, and
+  legacy endpoint-sensor compatibility routes
 - `script_tasks.py` — tenant-admin remote script scheduling and endpoint-agent
   claims, output, cancellation, and completion
 - `app/services/remote_script_service.py` — leases, run lifecycle, bounded
   output, interval scheduling, and retention
 
 The React frontend is the only browser UI and owns dashboard, switch, mapping,
-Smart Group/sensor, endpoint, event, connector, profile, user, tenant, agent
+Smart Group, endpoint, event, connector, profile, user, tenant, agent
 setup, and account navigation. `app/main.py` bootstraps FastAPI and serves public installable
 agent binaries through a GitHub Release proxy plus connector enrollment and
 deployment instructions. The connector Windows executable is streamed through
@@ -160,13 +163,16 @@ The model set in `app/models/` includes:
 - `TelemetryOutbox` and `TelemetryAutomationCursor` — transactional event
   delivery and per-endpoint consumer ordering/idempotency
 - `SmartGroup`, `SensorAssignment`, and `SensorExecution` — tenant-scoped
-  endpoint targeting and leased fixed-sensor results with bounded retention
+  dynamic targeting; legacy fixed-sensor records remain for compatibility and
+  history
 - `RemoteScriptTask`, `RemoteScriptRun`, and `RemoteScriptOutput` — encrypted
-  script definitions, endpoint-scoped run state, and bounded output history
+  script definitions, endpoint- or group-targeted run state, and bounded
+  output history
 
-Endpoint rows store platform, optional device class and installation ID,
-nullable AC state, and explicit automation eligibility. All four platforms
-can use the universal enrollment exchange by default.
+Endpoint rows store platform, optional device class, OS version and sortable
+version key, installation ID, nullable AC state, and explicit automation
+eligibility. All four platforms can use the universal enrollment exchange by
+default.
 Android has a debug APK build and emulator smoke test; iOS has an unsigned
 device IPA build and simulator smoke test. Both platforms need physical-device
 validation. Telemetry and enrollment support do not imply client validation or

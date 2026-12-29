@@ -1,6 +1,5 @@
 import asyncio
 import json
-import re
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -24,6 +23,7 @@ from app.core.authorization import get_authenticated_user, is_super_admin_user
 from app.core.database import SessionLocal, get_db
 from app.models.endpoint import Endpoint
 from app.models.remote_script import RemoteScriptOutput, RemoteScriptRun, RemoteScriptTask
+from app.models.smart_group import SmartGroup
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.services.endpoint_service import authenticate_installed_endpoint
@@ -41,20 +41,24 @@ from app.services.remote_script_service import (
     claim_next_run,
     complete_run,
     create_run,
+    create_group_runs,
+    endpoint_supports_remote_scripts,
+    group_script_endpoints,
     heartbeat_run,
     serialize_run,
     validate_script,
 )
+from app.services.sensor_service import matching_group_script_endpoints
 
 router = APIRouter(tags=["remote scripts"])
-ENDPOINT_AGENT_VERSION_REQUIRED = (0, 1, 10)
 
 
 class ScriptTaskWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
-    endpoint_id: UUID
+    endpoint_id: UUID | None = None
+    smart_group_id: UUID | None = None
     language: Literal["powershell", "python"]
     script: StrictStr = Field(min_length=1, max_length=SCRIPT_MAX_BYTES)
     schedule_mode: Literal["once", "interval"]
@@ -85,6 +89,8 @@ class ScriptTaskWrite(BaseModel):
 
     @model_validator(mode="after")
     def validate_schedule(self) -> "ScriptTaskWrite":
+        if (self.endpoint_id is None) == (self.smart_group_id is None):
+            raise ValueError("Choose exactly one device or Smart Group target.")
         if self.schedule_mode == "once" and self.interval_minutes is not None:
             raise ValueError("One-time tasks cannot have a repeat interval.")
         if self.schedule_mode == "interval" and self.interval_minutes is None:
@@ -182,13 +188,6 @@ def _run_for_user(
     return query.first()
 
 
-def _version_tuple(agent_version: str | None) -> tuple[int, int, int] | None:
-    if not agent_version:
-        return None
-    match = re.search(r"(\d+)\.(\d+)\.(\d+)", agent_version)
-    return tuple(int(part) for part in match.groups()) if match else None
-
-
 def _require_supported_endpoint(
     db: Session,
     *,
@@ -212,8 +211,7 @@ def _require_supported_endpoint(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Choose an enabled, enrolled Windows or macOS endpoint in this workspace.",
         )
-    version = _version_tuple(endpoint.agent_version)
-    if version is None or version < ENDPOINT_AGENT_VERSION_REQUIRED:
+    if not endpoint_supports_remote_scripts(endpoint):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Update this device's ChargePilot agent to version 0.1.10 or later before scheduling scripts.",
@@ -222,7 +220,26 @@ def _require_supported_endpoint(
 
 
 def _serialize_task(db: Session, task: RemoteScriptTask) -> dict[str, Any]:
-    endpoint = db.query(Endpoint).filter(Endpoint.id == task.endpoint_id).first()
+    endpoint = (
+        db.query(Endpoint).filter(Endpoint.id == task.endpoint_id).first()
+        if task.endpoint_id is not None
+        else None
+    )
+    group = (
+        db.query(SmartGroup)
+        .filter(
+            SmartGroup.id == task.smart_group_id,
+            SmartGroup.tenant_id == task.tenant_id,
+        )
+        .first()
+        if task.smart_group_id is not None
+        else None
+    )
+    script_members = (
+        matching_group_script_endpoints(db, group, limit=501)
+        if group is not None
+        else ([endpoint] if endpoint and endpoint_supports_remote_scripts(endpoint) else [])
+    )
     latest_run = (
         db.query(RemoteScriptRun)
         .filter(RemoteScriptRun.task_id == task.id)
@@ -232,9 +249,16 @@ def _serialize_task(db: Session, task: RemoteScriptTask) -> dict[str, Any]:
     return {
         "id": task.id,
         "tenant_id": task.tenant_id,
+        "target_type": "group" if task.smart_group_id else "endpoint",
         "endpoint_id": task.endpoint_id,
-        "endpoint_name": (endpoint.name or endpoint.hostname) if endpoint else "Removed device",
+        "endpoint_name": (endpoint.name or endpoint.hostname)
+        if endpoint
+        else None,
+        "smart_group_id": task.smart_group_id,
+        "group_name": group.name if group else None,
         "platform": endpoint.platform if endpoint else None,
+        "script_eligible_endpoint_count": min(len(script_members), 500),
+        "script_eligible_count_capped": len(script_members) > 500,
         "name": task.name,
         "language": task.language,
         "schedule_mode": task.schedule_mode,
@@ -243,6 +267,7 @@ def _serialize_task(db: Session, task: RemoteScriptTask) -> dict[str, Any]:
         "execution_acknowledged_at": as_utc(task.execution_acknowledged_at).isoformat(),
         "enabled": task.enabled,
         "next_run_at": as_utc(task.next_run_at).isoformat() if task.next_run_at else None,
+        "schedule_error": task.schedule_error,
         "created_at": as_utc(task.created_at).isoformat(),
         "latest_run": serialize_run(latest_run) if latest_run else None,
     }
@@ -298,15 +323,46 @@ async def create_script_task(
 ) -> dict[str, Any]:
     _require_script_admin(user)
     target_tenant_id = _target_tenant_id(user, str(tenant_id) if tenant_id else None)
-    endpoint = _require_supported_endpoint(
-        db,
-        endpoint_id=str(payload.endpoint_id),
-        tenant_id=target_tenant_id,
-    )
+    endpoint = None
+    group = None
+    members: list[Endpoint] = []
+    if payload.endpoint_id is not None:
+        endpoint = _require_supported_endpoint(
+            db,
+            endpoint_id=str(payload.endpoint_id),
+            tenant_id=target_tenant_id,
+        )
+        members = [endpoint]
+    else:
+        group = (
+            db.query(SmartGroup)
+            .filter(
+                SmartGroup.id == str(payload.smart_group_id),
+                SmartGroup.tenant_id == target_tenant_id,
+            )
+            .first()
+        )
+        if group is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Choose a Smart Group in this workspace.",
+            )
+        members = matching_group_script_endpoints(db, group, limit=501)
+        if len(members) > 500:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="More than 500 script-ready devices match. Narrow the Smart Group.",
+            )
+        if payload.schedule_mode == "once" and not members:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No script-ready devices currently match this Smart Group.",
+            )
     now = datetime.now(UTC)
     task = RemoteScriptTask(
         tenant_id=target_tenant_id,
-        endpoint_id=endpoint.id,
+        endpoint_id=endpoint.id if endpoint else None,
+        smart_group_id=group.id if group else None,
         created_by=user.id,
         name=payload.name,
         language=payload.language,
@@ -317,20 +373,31 @@ async def create_script_task(
         enabled=True,
         execution_acknowledged_at=now,
         next_run_at=now + timedelta(minutes=payload.interval_minutes)
-        if payload.schedule_mode == "interval" and payload.interval_minutes
+        if payload.schedule_mode == "interval"
+        and payload.interval_minutes
+        and (endpoint is not None or members)
+        else now
+        if payload.schedule_mode == "interval"
         else None,
         next_run_number=1,
+        schedule_error="No script-ready devices currently match this Smart Group."
+        if group is not None and not members
+        else None,
         created_at=now,
         updated_at=now,
     )
     db.add(task)
     db.flush()
-    run = create_run(db, task, now=now)
+    runs = (
+        [create_run(db, task, endpoint_id=endpoint.id, now=now)]
+        if endpoint is not None
+        else create_group_runs(db, task, members, now=now)
+    )
     db.commit()
     db.refresh(task)
-    db.refresh(run)
     result = _serialize_task(db, task)
-    result["created_run"] = serialize_run(run)
+    result["created_run"] = serialize_run(runs[0]) if runs else None
+    result["queued_endpoints"] = len(runs)
     return result
 
 
@@ -411,23 +478,42 @@ async def run_script_task_now(
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Script task not found.")
     try:
-        run = create_run(db, task)
+        if task.smart_group_id is not None:
+            _, members = group_script_endpoints(db, task)
+            if len(members) > 500:
+                raise RemoteScriptConflict(
+                    "More than 500 script-ready devices match. Narrow the Smart Group."
+                )
+            if not members:
+                raise RemoteScriptConflict(
+                    "No script-ready devices currently match this Smart Group."
+                )
+            runs = create_group_runs(db, task, members)
+            if not runs:
+                raise RemoteScriptConflict(
+                    "All matching devices already have an active run."
+                )
+        else:
+            runs = [create_run(db, task)]
     except RemoteScriptConflict as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     try:
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        if "uq_remote_script_runs_active_task" in str(error.orig) or (
-            "UNIQUE constraint failed: remote_script_runs.task_id" in str(error.orig)
+        if "uq_remote_script_runs_active_task_endpoint" in str(error.orig) or (
+            "UNIQUE constraint failed: remote_script_runs.task_id, remote_script_runs.endpoint_id"
+            in str(error.orig)
         ):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="A run for this task is already in progress.",
+                detail="A run for this task is already in progress on one or more targets.",
             ) from error
         raise
-    db.refresh(run)
-    return serialize_run(run)
+    response = serialize_run(runs[0])
+    if task.smart_group_id is not None:
+        response["queued_endpoints"] = len(runs)
+    return response
 
 
 @router.get("/script-tasks/{task_id}/runs")

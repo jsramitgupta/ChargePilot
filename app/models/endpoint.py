@@ -14,6 +14,13 @@ class Endpoint(Base):
         Index("ix_endpoints_hardware_uuid", "hardware_uuid", unique=True),
         Index("ix_endpoints_token_hash", "token_hash", unique=True),
         Index("ix_endpoints_installation_id", "installation_id", unique=True),
+        Index(
+            "ix_endpoints_tenant_platform_class_os_version",
+            "tenant_id",
+            "platform",
+            "device_class",
+            "os_version_key",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -23,6 +30,8 @@ class Endpoint(Base):
     installation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     platform: Mapped[str] = mapped_column(String(16), default="windows", server_default="windows")
     device_class: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    os_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    os_version_key: Mapped[str | None] = mapped_column(String(87), nullable=True)
     name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     hostname: Mapped[str] = mapped_column(String(160), nullable=False)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)

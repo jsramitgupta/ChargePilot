@@ -16,6 +16,20 @@ const endpoint = {
   agent_version: '0.1.10',
 }
 
+const smartGroup = {
+  id: 'group-1',
+  tenant_id: 'tenant-1',
+  name: 'Current Windows',
+  criteria: { platforms: ['windows'] },
+  matching_endpoint_count: 1,
+  matching_endpoints_truncated: false,
+  script_eligible_endpoint_count: 1,
+  script_eligible_count_capped: false,
+  matching_endpoints: [],
+  created_at: '2026-11-01T10:00:00Z',
+  updated_at: '2026-11-01T10:00:00Z',
+}
+
 const admin = {
   id: 'user-1',
   username: 'workspace-admin',
@@ -28,6 +42,7 @@ const admin = {
 const completedRun = {
   id: 'run-1',
   task_id: 'task-1',
+  endpoint_id: 'endpoint-1',
   run_number: 1,
   status: 'succeeded' as const,
   exit_code: 0,
@@ -45,13 +60,13 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-function renderPage() {
+function renderPage(initialEntries = ['/scripts']) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={initialEntries}>
         <ScriptTasksPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -68,6 +83,7 @@ describe('remote script tasks', () => {
       const method = init?.method ?? 'GET'
       if (url.pathname === '/api/v1/auth/me') return jsonResponse(admin)
       if (url.pathname === '/api/v1/endpoints') return jsonResponse([endpoint])
+      if (url.pathname === '/api/v1/smart-groups') return jsonResponse([smartGroup])
       if (url.pathname === '/api/v1/script-tasks' && method === 'GET') return jsonResponse(tasks)
       if (url.pathname === '/api/v1/script-tasks' && method === 'POST') {
         const payload = JSON.parse(String(init?.body))
@@ -94,6 +110,7 @@ describe('remote script tasks', () => {
           created_at: '2026-11-01T10:00:00Z',
           latest_run: completedRun,
           created_run: completedRun,
+          queued_endpoints: 1,
         }
         tasks = [task]
         return jsonResponse(task, 201)
@@ -104,9 +121,9 @@ describe('remote script tasks', () => {
       }
       return jsonResponse({ detail: `Unexpected API request: ${url.pathname}` }, 404)
     })
-
-    afterEach(() => vi.restoreAllMocks())
   })
+
+  afterEach(() => vi.restoreAllMocks())
 
   it('requires explicit execution approval and queues the selected script', async () => {
     renderPage()
@@ -123,7 +140,7 @@ describe('remote script tasks', () => {
     expect(createButton).toBeEnabled()
     fireEvent.click(createButton)
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Created “Collect facts”. Its first run is queued.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Created “Collect facts”. Queued its first run for 1 device.')
     expect(await screen.findByText(/ready/)).toBeInTheDocument()
   })
 
@@ -139,5 +156,13 @@ describe('remote script tasks', () => {
 
     expect(await screen.findByText(/Only a tenant administrator or Super Admin/)).toBeInTheDocument()
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1))
+  })
+
+  it('preselects a Smart Group target from its create-task link', async () => {
+    renderPage(['/scripts?group_id=group-1'])
+
+    expect(await screen.findByRole('heading', { name: 'Create a script task' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Smart Group/ })).toBeChecked()
+    expect(screen.getByRole('combobox', { name: 'Smart Group' })).toHaveValue('group-1')
   })
 })

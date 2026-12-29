@@ -1,9 +1,10 @@
 import json
 from datetime import UTC, datetime
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from sqlalchemy.exc import IntegrityError
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -18,49 +19,70 @@ from sqlalchemy.orm import Session
 from app.core.authorization import get_authenticated_user, is_super_admin_user
 from app.core.database import get_db
 from app.models.endpoint import Endpoint
-from app.models.smart_group import SensorAssignment, SensorExecution, SmartGroup
+from app.models.remote_script import RemoteScriptTask
+from app.models.smart_group import SmartGroup
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.core.os_version import normalize_os_version
 from app.services.endpoint_service import authenticate_installed_endpoint
+from app.services.remote_script_service import endpoint_supports_remote_scripts
 from app.services.sensor_service import (
-    SENSOR_CATALOG,
     claim_sensor_execution,
     complete_sensor_execution,
+    endpoint_is_fresh,
     matching_group_endpoint_count,
     matching_group_endpoints,
+    matching_group_missing_os_version_count,
+    matching_group_script_endpoints,
 )
 
-router = APIRouter(tags=["smart groups and sensors"])
-MAX_GROUP_RUN_ENDPOINTS = 500
-MAX_GROUP_RUN_EXECUTIONS = MAX_GROUP_RUN_ENDPOINTS * len(SENSOR_CATALOG)
+router = APIRouter(tags=["smart groups"])
 
 
 class GroupCriteria(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    platforms: list[Literal["windows", "macos"]] = Field(min_length=1, max_length=2)
+    platforms: list[Literal["windows", "macos", "android", "ios"]] = Field(
+        default_factory=lambda: ["windows", "macos", "android", "ios"],
+        max_length=4,
+    )
+    device_classes: list[Literal["laptop", "desktop", "phone", "tablet"]] = Field(
+        default_factory=list, max_length=4
+    )
     endpoint_ids: list[UUID] | None = Field(default=None, max_length=500)
+    excluded_endpoint_ids: list[UUID] = Field(default_factory=list, max_length=500)
     name_contains: str | None = Field(default=None, max_length=80)
+    os_version: str | None = Field(default=None, min_length=1, max_length=64)
+    os_version_operator: Literal["eq", "gte", "lte"] = "eq"
     battery_min: int | None = Field(default=None, ge=0, le=100)
     battery_max: int | None = Field(default=None, ge=0, le=100)
     charging: bool | None = None
 
-    @field_validator("platforms")
+    @field_validator("platforms", "device_classes")
     @classmethod
-    def unique_platforms(cls, value: list[str]) -> list[str]:
+    def unique_values(cls, value: list[str]) -> list[str]:
         if len(set(value)) != len(value):
-            raise ValueError("Platforms must be unique.")
+            raise ValueError("Filter values must be unique.")
         return value
 
     @field_validator("endpoint_ids")
     @classmethod
-    def unique_endpoints(cls, value: list[UUID] | None) -> list[UUID] | None:
-        if value is not None and not value:
+    def unique_endpoints(
+        cls, value: list[UUID] | None
+    ) -> list[UUID] | None:
+        if value == []:
             raise ValueError(
-                "Select at least one device or leave the target list empty."
+                "Choose one or more devices, or clear the device selection."
             )
         if value is not None and len(set(value)) != len(value):
             raise ValueError("Selected devices must be unique.")
+        return value
+
+    @field_validator("excluded_endpoint_ids")
+    @classmethod
+    def unique_excluded_endpoints(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("Excluded devices must be unique.")
         return value
 
     @field_validator("name_contains")
@@ -69,14 +91,29 @@ class GroupCriteria(BaseModel):
         normalized = value.strip() if value is not None else None
         return normalized or None
 
+    @field_validator("os_version")
+    @classmethod
+    def clean_os_version(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return normalize_os_version(value)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
+
     @model_validator(mode="after")
-    def validate_battery_range(self) -> "GroupCriteria":
+    def validate_criteria(self) -> "GroupCriteria":
         if (
             self.battery_min is not None
             and self.battery_max is not None
             and self.battery_min > self.battery_max
         ):
             raise ValueError("Minimum battery level cannot exceed maximum.")
+        if (
+            self.endpoint_ids is not None
+            and set(self.endpoint_ids).intersection(self.excluded_endpoint_ids)
+        ):
+            raise ValueError("A device cannot be both included and excluded.")
         return self
 
 
@@ -85,7 +122,6 @@ class SmartGroupWrite(BaseModel):
 
     name: str = Field(min_length=1, max_length=120)
     criteria: GroupCriteria
-    sensor_ids: list[str] = Field(min_length=1, max_length=len(SENSOR_CATALOG))
 
     @field_validator("name")
     @classmethod
@@ -95,17 +131,12 @@ class SmartGroupWrite(BaseModel):
             raise ValueError("Group name cannot be blank.")
         return normalized
 
-    @field_validator("sensor_ids")
-    @classmethod
-    def validate_sensor_ids(cls, value: list[str]) -> list[str]:
-        if len(set(value)) != len(value):
-            raise ValueError("Sensor selections must be unique.")
-        unsupported = set(value) - SENSOR_CATALOG.keys()
-        if unsupported:
-            raise ValueError(
-                "One or more selected sensors are not in the approved catalog."
-            )
-        return value
+
+
+class GroupPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    criteria: GroupCriteria
 
 
 class SensorReport(BaseModel):
@@ -156,15 +187,17 @@ def _validate_group_targets(
     tenant_id: str,
     criteria: GroupCriteria,
 ) -> None:
-    if criteria.endpoint_ids is None:
+    endpoint_ids = list(criteria.endpoint_ids or []) + [
+        *criteria.excluded_endpoint_ids
+    ]
+    if not endpoint_ids:
         return
-    endpoint_ids = [str(endpoint_id) for endpoint_id in criteria.endpoint_ids]
+    endpoint_ids = [str(endpoint_id) for endpoint_id in endpoint_ids]
     endpoints = (
         db.query(Endpoint)
         .filter(
             Endpoint.id.in_(endpoint_ids),
             Endpoint.tenant_id == tenant_id,
-            Endpoint.platform.in_(criteria.platforms),
             Endpoint.installation_id.is_not(None),
             Endpoint.token_hash.is_not(None),
             Endpoint.enabled.is_(True),
@@ -174,7 +207,7 @@ def _validate_group_targets(
     if len(endpoints) != len(endpoint_ids):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Selected devices must be enabled, enrolled Windows or macOS endpoints in this workspace.",
+            detail="Included and excluded devices must be enabled, enrolled endpoints in this workspace.",
         )
 
 
@@ -185,54 +218,10 @@ def _group_for_user(db: Session, user: User, group_id: str) -> SmartGroup | None
     return query.first()
 
 
-def _serialize_execution(
-    execution: SensorExecution, endpoint: Endpoint
-) -> dict[str, Any]:
-    result = json.loads(execution.result_json) if execution.result_json else None
-    return {
-        "id": execution.id,
-        "sensor_id": execution.sensor_id,
-        "sensor_name": SENSOR_CATALOG[execution.sensor_id]["name"],
-        "endpoint_id": endpoint.id,
-        "endpoint_name": endpoint.name or endpoint.hostname,
-        "platform": endpoint.platform,
-        "status": execution.status,
-        "result": result,
-        "error": execution.error,
-        "created_at": execution.created_at.isoformat()
-        if execution.created_at
-        else None,
-        "completed_at": execution.completed_at.isoformat()
-        if execution.completed_at
-        else None,
-    }
-
-
 def _serialize_group(db: Session, group: SmartGroup) -> dict[str, Any]:
-    assignments = (
-        db.query(SensorAssignment)
-        .filter(
-            SensorAssignment.group_id == group.id,
-            SensorAssignment.tenant_id == group.tenant_id,
-            SensorAssignment.enabled.is_(True),
-        )
-        .order_by(SensorAssignment.sensor_id.asc())
-        .all()
-    )
-    endpoints = matching_group_endpoints(db, group, limit=500)
-    endpoint_count = matching_group_endpoint_count(db, group)
-    recent = (
-        db.query(SensorExecution, Endpoint)
-        .join(Endpoint, Endpoint.id == SensorExecution.endpoint_id)
-        .filter(
-            SensorExecution.group_id == group.id,
-            SensorExecution.tenant_id == group.tenant_id,
-            Endpoint.tenant_id == group.tenant_id,
-        )
-        .order_by(SensorExecution.created_at.desc())
-        .limit(100)
-        .all()
-    )
+    endpoints = matching_group_endpoints(db, group, fresh_only=False, limit=100)
+    endpoint_count = matching_group_endpoint_count(db, group, fresh_only=False)
+    script_endpoints = matching_group_script_endpoints(db, group, limit=501)
     return {
         "id": group.id,
         "tenant_id": group.tenant_id,
@@ -241,36 +230,29 @@ def _serialize_group(db: Session, group: SmartGroup) -> dict[str, Any]:
         .scalar(),
         "name": group.name,
         "criteria": json.loads(group.criteria_json),
-        "sensor_ids": [assignment.sensor_id for assignment in assignments],
         "matching_endpoint_count": endpoint_count,
+        "matching_endpoints_truncated": endpoint_count > len(endpoints),
+        "script_eligible_endpoint_count": min(len(script_endpoints), 500),
+        "script_eligible_count_capped": len(script_endpoints) > 500,
         "matching_endpoints": [
             {
                 "id": endpoint.id,
                 "name": endpoint.name or endpoint.hostname,
                 "platform": endpoint.platform,
-                "battery_percentage": endpoint.battery_percentage,
+                "device_class": endpoint.device_class,
+                "os_version": endpoint.os_version,
+                "agent_version": endpoint.agent_version,
+                "status": "online" if endpoint_is_fresh(db, endpoint) else "offline",
+                "script_eligible": endpoint_supports_remote_scripts(endpoint),
                 "last_seen_at": endpoint.last_seen_at.isoformat()
                 if endpoint.last_seen_at
                 else None,
             }
             for endpoint in endpoints
         ],
-        "recent_executions": [
-            _serialize_execution(execution, endpoint) for execution, endpoint in recent
-        ],
         "created_at": group.created_at.isoformat(),
         "updated_at": group.updated_at.isoformat(),
     }
-
-
-@router.get("/smart-groups/catalog")
-async def get_sensor_catalog(
-    _: User = Depends(get_authenticated_user),
-) -> list[dict[str, str]]:
-    return [
-        {"id": sensor_id, **definition}
-        for sensor_id, definition in SENSOR_CATALOG.items()
-    ]
 
 
 @router.get("/smart-groups/tenants")
@@ -287,6 +269,67 @@ async def list_smart_group_tenants(
         return []
     tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).first()
     return [{"id": tenant.id, "name": tenant.name}] if tenant is not None else []
+
+
+@router.post("/smart-groups/preview")
+async def preview_smart_group(
+    payload: GroupPreview,
+    tenant_id: UUID | None = None,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_manager(user)
+    target_tenant_id = _target_tenant_id(user, str(tenant_id) if tenant_id else None)
+    if db.query(Tenant.id).filter(Tenant.id == target_tenant_id).first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tenant not found."
+        )
+    _validate_group_targets(db, tenant_id=target_tenant_id, criteria=payload.criteria)
+    preview_group = SmartGroup(
+        tenant_id=target_tenant_id,
+        name="Membership preview",
+        criteria_json=payload.criteria.model_dump_json(),
+    )
+    endpoints = matching_group_endpoints(
+        db,
+        preview_group,
+        fresh_only=False,
+        limit=100,
+    )
+    endpoint_count = matching_group_endpoint_count(
+        db,
+        preview_group,
+        fresh_only=False,
+    )
+    script_endpoints = matching_group_script_endpoints(
+        db,
+        preview_group,
+        limit=501,
+    )
+    preview_members = [
+        {
+            "id": endpoint.id,
+            "name": endpoint.name or endpoint.hostname,
+            "platform": endpoint.platform,
+            "device_class": endpoint.device_class,
+            "os_version": endpoint.os_version,
+            "agent_version": endpoint.agent_version,
+            "status": "online" if endpoint_is_fresh(db, endpoint) else "offline",
+            "script_eligible": endpoint_supports_remote_scripts(endpoint),
+        }
+        for endpoint in endpoints
+    ]
+    return {
+        "matching_endpoint_count": endpoint_count,
+        "matching_endpoints_truncated": endpoint_count > len(endpoints),
+        "script_eligible_endpoint_count": min(len(script_endpoints), 500),
+        "script_eligible_count_capped": len(script_endpoints) > 500,
+        "members_missing_os_version": matching_group_missing_os_version_count(
+            db,
+            preview_group,
+        ),
+        "matching_endpoints": preview_members,
+    }
 
 
 @router.get("/smart-groups")
@@ -324,15 +367,6 @@ async def create_smart_group(
         created_by=user.id,
     )
     db.add(group)
-    db.flush()
-    for sensor_id in payload.sensor_ids:
-        db.add(
-            SensorAssignment(
-                tenant_id=target_tenant_id,
-                group_id=group.id,
-                sensor_id=sensor_id,
-            )
-        )
     db.commit()
     db.refresh(group)
     return _serialize_group(db, group)
@@ -355,26 +389,6 @@ async def update_smart_group(
     group.name = payload.name
     group.criteria_json = payload.criteria.model_dump_json()
     group.updated_at = datetime.now(UTC)
-    assignments = {
-        assignment.sensor_id: assignment
-        for assignment in db.query(SensorAssignment)
-        .filter(
-            SensorAssignment.group_id == group.id,
-            SensorAssignment.tenant_id == group.tenant_id,
-        )
-        .all()
-    }
-    for sensor_id, assignment in assignments.items():
-        assignment.enabled = sensor_id in payload.sensor_ids
-    for sensor_id in payload.sensor_ids:
-        if sensor_id not in assignments:
-            db.add(
-                SensorAssignment(
-                    tenant_id=group.tenant_id,
-                    group_id=group.id,
-                    sensor_id=sensor_id,
-                )
-            )
     db.commit()
     db.refresh(group)
     return _serialize_group(db, group)
@@ -392,87 +406,25 @@ async def delete_smart_group(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Smart group not found."
         )
+    linked_task = db.query(RemoteScriptTask.id).filter(
+        RemoteScriptTask.smart_group_id == group.id,
+        RemoteScriptTask.tenant_id == group.tenant_id,
+    ).first()
+    if linked_task is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Delete the group's script tasks before deleting this Smart Group.",
+        )
     db.delete(group)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Could not delete the Smart Group because it is still in use.",
+        ) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.post("/smart-groups/{group_id}/run")
-async def run_smart_group(
-    group_id: UUID,
-    user: User = Depends(get_authenticated_user),
-    db: Session = Depends(get_db),
-) -> dict[str, int]:
-    _require_manager(user)
-    group = _group_for_user(db, user, str(group_id))
-    if group is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Smart group not found."
-        )
-    endpoints = matching_group_endpoints(db, group, limit=MAX_GROUP_RUN_ENDPOINTS + 1)
-    if len(endpoints) > MAX_GROUP_RUN_ENDPOINTS:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"This run exceeds the {MAX_GROUP_RUN_ENDPOINTS}-endpoint safety limit. Narrow the group criteria.",
-        )
-    assignments = (
-        db.query(SensorAssignment)
-        .filter(
-            SensorAssignment.group_id == group.id,
-            SensorAssignment.tenant_id == group.tenant_id,
-            SensorAssignment.enabled.is_(True),
-        )
-        .all()
-    )
-    maximum_execution_count = len(endpoints) * len(assignments)
-    if maximum_execution_count > MAX_GROUP_RUN_EXECUTIONS:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Sensor run exceeds the safety limit.",
-        )
-    existing_active = {
-        (endpoint_id, assignment_id)
-        for endpoint_id, assignment_id in (
-            db.query(SensorExecution.endpoint_id, SensorExecution.assignment_id)
-            .filter(
-                SensorExecution.group_id == group.id,
-                SensorExecution.tenant_id == group.tenant_id,
-                SensorExecution.endpoint_id.in_(
-                    [endpoint.id for endpoint in endpoints]
-                ),
-                SensorExecution.status.in_(("queued", "claimed")),
-            )
-            .all()
-            if endpoints
-            else []
-        )
-    }
-    now = datetime.now(UTC)
-    queued_endpoint_ids: set[str] = set()
-    queued_sensor_count = 0
-    for endpoint in endpoints:
-        for assignment in assignments:
-            if (endpoint.id, assignment.id) in existing_active:
-                continue
-            db.add(
-                SensorExecution(
-                    id=str(uuid4()),
-                    tenant_id=group.tenant_id,
-                    group_id=group.id,
-                    assignment_id=assignment.id,
-                    endpoint_id=endpoint.id,
-                    sensor_id=assignment.sensor_id,
-                    status="queued",
-                    created_at=now,
-                )
-            )
-            queued_endpoint_ids.add(endpoint.id)
-            queued_sensor_count += 1
-    db.commit()
-    return {
-        "queued_endpoints": len(queued_endpoint_ids),
-        "queued_sensors": queued_sensor_count,
-    }
 
 
 def _require_installed_endpoint(

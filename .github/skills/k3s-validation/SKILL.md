@@ -11,7 +11,8 @@ infrastructure, not a disposable development cluster.
 
 ## Host and safety boundaries
 
-- Host: `rootuser@192.168.1.21`
+- Host: `chargepilot-k3s` (operator-configured local SSH alias; keep the
+  actual host address and identity details out of the repository)
 - Connect with the existing SSH configuration/key; never store credentials in
   the repository or print secrets from the host.
 - Read `.github/instructions/DEPLOYMENT.md` before remote operations.
@@ -40,8 +41,8 @@ infrastructure, not a disposable development cluster.
 Example read-only checks:
 
 ```sh
-ssh -o BatchMode=yes rootuser@192.168.1.21 \
+ssh -o BatchMode=yes chargepilot-k3s \
   'sudo -n kubectl get deployments -A -o wide'
-ssh -o BatchMode=yes rootuser@192.168.1.21 \
+ssh -o BatchMode=yes chargepilot-k3s \
   'sudo -n kubectl get pods -A -o wide'
 ```

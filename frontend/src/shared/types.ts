@@ -22,6 +22,7 @@ export type Endpoint = {
   installation_id?: string | null
   platform: 'windows' | 'macos' | 'android' | 'ios'
   device_class?: 'laptop' | 'desktop' | 'phone' | 'tablet' | null
+  os_version?: string | null
   ip_address: string | null
   battery: number
   charging: boolean
@@ -60,6 +61,7 @@ export type EndpointDetails = {
   hostname: string
   platform: Endpoint['platform']
   device_class: Endpoint['device_class']
+  os_version: string | null
   hardware_uuid: string | null
   installation_id: string | null
   ip_address: string | null
@@ -112,34 +114,17 @@ export type TenantReportingSettings = {
   telemetry_interval_minutes: number
 }
 
-export type SensorDefinition = {
-  id: string
-  name: string
-  description: string
-  value_type: 'string' | 'integer'
-}
-
 export type SmartGroupCriteria = {
-  platforms: Array<'windows' | 'macos'>
+  platforms: Array<'windows' | 'macos' | 'android' | 'ios'>
+  device_classes?: Array<'laptop' | 'desktop' | 'phone' | 'tablet'>
   endpoint_ids?: string[] | null
+  excluded_endpoint_ids?: string[]
   name_contains?: string | null
+  os_version?: string | null
+  os_version_operator?: 'eq' | 'gte' | 'lte'
   battery_min?: number | null
   battery_max?: number | null
   charging?: boolean | null
-}
-
-export type SensorExecution = {
-  id: string
-  sensor_id: string
-  sensor_name: string
-  endpoint_id: string
-  endpoint_name: string
-  platform: 'windows' | 'macos'
-  status: 'queued' | 'claimed' | 'completed' | 'failed' | 'cancelled' | 'expired'
-  result: { value: string | number } | null
-  error: string | null
-  created_at: string | null
-  completed_at: string | null
 }
 
 export type SmartGroup = {
@@ -148,18 +133,35 @@ export type SmartGroup = {
   tenant_name: string
   name: string
   criteria: SmartGroupCriteria
-  sensor_ids: string[]
   matching_endpoint_count: number
-  matching_endpoints: Array<{
-    id: string
-    name: string
-    platform: 'windows' | 'macos'
-    battery_percentage: number
-    last_seen_at: string | null
-  }>
-  recent_executions: SensorExecution[]
+  matching_endpoints_truncated: boolean
+  script_eligible_endpoint_count: number
+  script_eligible_count_capped: boolean
+  matching_endpoints: Array<SmartGroupMember & { last_seen_at: string | null }>
   created_at: string
   updated_at: string
+}
+
+export type SmartGroupMember = {
+  id: string
+  name: string
+  platform: 'windows' | 'macos' | 'android' | 'ios'
+  device_class: string | null
+  os_version: string | null
+  agent_version: string | null
+  status: 'online' | 'offline'
+  script_eligible: boolean
+}
+
+export type SmartGroupPreview = Pick<
+  SmartGroup,
+  | 'matching_endpoint_count'
+  | 'matching_endpoints_truncated'
+  | 'script_eligible_endpoint_count'
+  | 'script_eligible_count_capped'
+> & {
+  matching_endpoints: SmartGroupMember[]
+  members_missing_os_version: number
 }
 
 export type SmartGroupTenant = { id: string; name: string }
@@ -177,6 +179,7 @@ export type RemoteScriptRunStatus =
 export type RemoteScriptRun = {
   id: string
   task_id: string
+  endpoint_id: string
   run_number: number
   status: RemoteScriptRunStatus
   exit_code: number | null
@@ -190,9 +193,14 @@ export type RemoteScriptRun = {
 export type RemoteScriptTask = {
   id: string
   tenant_id: string
-  endpoint_id: string
-  endpoint_name: string
+  target_type: 'endpoint' | 'group'
+  endpoint_id: string | null
+  endpoint_name: string | null
+  smart_group_id: string | null
+  group_name: string | null
   platform: 'windows' | 'macos' | null
+  script_eligible_endpoint_count: number
+  script_eligible_count_capped: boolean
   name: string
   language: 'powershell' | 'python'
   schedule_mode: 'once' | 'interval'
@@ -200,9 +208,11 @@ export type RemoteScriptTask = {
   timeout_seconds: number
   enabled: boolean
   next_run_at: string | null
+  schedule_error: string | null
   created_at: string
   latest_run: RemoteScriptRun | null
-  created_run?: RemoteScriptRun
+  created_run?: RemoteScriptRun | null
+  queued_endpoints?: number
 }
 
 export type RemoteScriptOutput = {

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { CircleStop, Clock3, Play, RotateCw, TerminalSquare, Trash2 } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { apiFetch } from '../../shared/api'
 import { backendUrl } from '../../shared/config'
@@ -13,6 +14,7 @@ import {
   type RemoteScriptOutput,
   type RemoteScriptRun,
   type RemoteScriptTask,
+  type SmartGroup,
   type SmartGroupTenant,
 } from '../../shared/types'
 
@@ -55,11 +57,16 @@ function statusStyle(status: string) {
 export function ScriptTasksPage() {
   const { data: user } = useSession()
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const presetGroupId = searchParams.get('group_id') ?? ''
+  const presetTenantId = searchParams.get('tenant_id') ?? ''
   const isSuperAdmin = user?.role === 'super_admin'
   const canManage = isSuperAdmin || user?.role === 'tenant_admin'
-  const [tenantId, setTenantId] = useState('')
+  const [tenantId, setTenantId] = useState(presetTenantId || '')
   const [name, setName] = useState('')
   const [endpointId, setEndpointId] = useState('')
+  const [targetMode, setTargetMode] = useState<'endpoint' | 'group'>(() => presetGroupId ? 'group' : 'endpoint')
+  const [groupId, setGroupId] = useState(presetGroupId)
   const [language, setLanguage] = useState<'powershell' | 'python'>('powershell')
   const [script, setScript] = useState('')
   const [scheduleMode, setScheduleMode] = useState<'once' | 'interval'>('once')
@@ -91,6 +98,16 @@ export function ScriptTasksPage() {
     enabled: Boolean(canManage && (!isSuperAdmin || selectedTenantId)),
     refetchInterval: 5_000,
   })
+  const groupsQuery = useQuery({
+    queryKey: ['smart-groups'],
+    queryFn: () => apiFetch<SmartGroup[]>('/api/v1/smart-groups'),
+    enabled: Boolean(canManage),
+    refetchInterval: 15_000,
+  })
+  const groups = useMemo(() => (groupsQuery.data ?? []).filter((group) => (
+    !isSuperAdmin || !selectedTenantId || group.tenant_id === selectedTenantId
+  )), [groupsQuery.data, isSuperAdmin, selectedTenantId])
+  const selectedGroup = groups.find((group) => group.id === groupId)
   const endpoints = useMemo(() => (endpointsQuery.data ?? []).filter((endpoint) => (
     (endpoint.platform === 'windows' || endpoint.platform === 'macos')
       && endpoint.credential_enrolled
@@ -99,6 +116,11 @@ export function ScriptTasksPage() {
   )), [endpointsQuery.data, isSuperAdmin, selectedTenantId])
   const selectedEndpoint = endpoints.find((endpoint) => endpoint.id === endpointId)
   const endpointReady = selectedEndpoint ? isAgentReady(selectedEndpoint.agent_version) : false
+  const groupReady = Boolean(
+    selectedGroup
+      && selectedGroup.script_eligible_endpoint_count > 0
+      && !selectedGroup.script_eligible_count_capped,
+  )
   const selectedTask = (tasksQuery.data ?? []).find((task) => task.id === selectedTaskId)
 
   const refreshTasks = async () => {
@@ -111,14 +133,18 @@ export function ScriptTasksPage() {
   const createMutation = useMutation({
     mutationFn: () => {
       if (!executionAcknowledged) throw new Error('Confirm the execution warning before creating a task.')
-      if (!endpointReady) throw new Error('Update the selected device to agent version 0.1.10 or later.')
+      if (targetMode === 'endpoint' && !endpointReady) throw new Error('Update the selected device to agent version 0.1.10 or later.')
+      if (targetMode === 'group' && !selectedGroup) throw new Error('Choose a Smart Group.')
+      if (targetMode === 'group' && selectedGroup?.script_eligible_count_capped) throw new Error('Narrow the Smart Group to at most 500 script-ready devices.')
+      if (targetMode === 'group' && scheduleMode === 'once' && !groupReady) throw new Error('No script-ready devices currently match this Smart Group.')
       if (new TextEncoder().encode(script).length > 32 * 1024) throw new Error('Script text cannot exceed 32 KiB.')
       const query = isSuperAdmin ? `?tenant_id=${encodeURIComponent(selectedTenantId)}` : ''
       return apiFetch<RemoteScriptTask>(`/api/v1/script-tasks${query}`, {
         method: 'POST',
         body: JSON.stringify({
           name,
-          endpoint_id: endpointId,
+          endpoint_id: targetMode === 'endpoint' ? endpointId : null,
+          smart_group_id: targetMode === 'group' ? groupId : null,
           language,
           script,
           schedule_mode: scheduleMode,
@@ -129,22 +155,27 @@ export function ScriptTasksPage() {
       })
     },
     onSuccess: async (task) => {
-      setNotice(`Created “${task.name}”. Its first run is queued.`)
+      setNotice(task.queued_endpoints
+        ? `Created “${task.name}”. Queued its first run for ${task.queued_endpoints} device${task.queued_endpoints === 1 ? '' : 's'}.`
+        : `Created “${task.name}”. No devices match yet; the next scheduled check will evaluate the group again.`)
       setName('')
       setScript('')
       setExecutionAcknowledged(false)
       setSelectedTaskId(task.id)
       setSelectedRunId(task.created_run?.id ?? null)
+      setSearchParams({}, { replace: true })
       await refreshTasks()
     },
   })
   const runMutation = useMutation({
-    mutationFn: (taskId: string) => apiFetch<RemoteScriptRun>(
+    mutationFn: (taskId: string) => apiFetch<RemoteScriptRun & { queued_endpoints?: number }>(
       `/api/v1/script-tasks/${taskId}/run`,
       { method: 'POST' },
     ),
     onSuccess: async (run) => {
-      setNotice(`Run ${run.run_number} queued.`)
+      setNotice(run.queued_endpoints === undefined
+        ? `Run ${run.run_number} queued.`
+        : `Queued runs for ${run.queued_endpoints} device${run.queued_endpoints === 1 ? '' : 's'}.`)
       await refreshTasks()
       setSelectedRunId(run.id)
     },
@@ -195,6 +226,10 @@ export function ScriptTasksPage() {
   const selectedRunIdValue = selectedRun?.id
   const selectedRunTaskId = selectedRun?.task_id
   const selectedRunStatus = selectedRun?.status
+  const endpointById = useMemo(
+    () => new Map((endpointsQuery.data ?? []).map((endpoint) => [endpoint.id, endpoint])),
+    [endpointsQuery.data],
+  )
   const outputQuery = useQuery({
     queryKey: ['remote-script-outputs', selectedRun?.id],
     queryFn: () => apiFetch<RemoteScriptOutput[]>(
@@ -241,16 +276,17 @@ export function ScriptTasksPage() {
       </div>
     )
   }
-  if (tasksQuery.isLoading || endpointsQuery.isLoading || (isSuperAdmin && tenantsQuery.isLoading)) return <LoadingCard />
+  if (tasksQuery.isLoading || endpointsQuery.isLoading || groupsQuery.isLoading || (isSuperAdmin && tenantsQuery.isLoading)) return <LoadingCard />
   if (tasksQuery.error && !tasksQuery.data) return <ErrorCard message={tasksQuery.error.message} />
   if (endpointsQuery.error && !endpointsQuery.data) return <ErrorCard message={endpointsQuery.error.message} />
+  if (groupsQuery.error && !groupsQuery.data) return <ErrorCard message={groupsQuery.error.message} />
 
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Endpoint tasks"
         title="Scripts"
-        description="Run PowerShell or Python on one enrolled Windows or macOS device, once or on a repeating schedule."
+        description="Run PowerShell or Python on a device or a live Smart Group, once or on a repeating schedule."
       />
       <section className="panel-muted border-l-4 border-[var(--copper)] p-4 text-sm leading-6" aria-label="Script execution warning">
         <h2 className="font-semibold text-slate-900">Scripts run as trusted device code</h2>
@@ -262,20 +298,20 @@ export function ScriptTasksPage() {
         </p>
       </section>
       {notice && <p className="panel-muted p-3 text-sm" role="status">{notice}</p>}
-      {(tenantsQuery.error || tasksQuery.error || endpointsQuery.error) && (
-        <ErrorCard message={tenantsQuery.error?.message ?? tasksQuery.error?.message ?? endpointsQuery.error?.message ?? 'Could not load script task data.'} />
+      {(tenantsQuery.error || tasksQuery.error || endpointsQuery.error || groupsQuery.error) && (
+        <ErrorCard message={tenantsQuery.error?.message ?? tasksQuery.error?.message ?? endpointsQuery.error?.message ?? groupsQuery.error?.message ?? 'Could not load script task data.'} />
       )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(20rem,0.82fr)_minmax(0,1.18fr)]">
         <section className="panel p-5 sm:p-6" aria-labelledby="script-editor-title">
           <div className="mb-5">
             <h2 id="script-editor-title" className="text-lg font-semibold text-slate-900">Create a script task</h2>
-            <p className="mt-1 text-sm leading-5 text-slate-600">The task is encrypted at rest and sent only to its selected device.</p>
+            <p className="mt-1 text-sm leading-5 text-slate-600">The task is encrypted at rest and sent only to its authorized targets.</p>
           </div>
           <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); createMutation.mutate() }}>
             {isSuperAdmin && (
               <label className="label" htmlFor="script-tenant">
                 Workspace
-                <select id="script-tenant" className="field" value={selectedTenantId} onChange={(event) => { setTenantId(event.target.value); setEndpointId('') }} required>
+                <select id="script-tenant" className="field" value={selectedTenantId} onChange={(event) => { setTenantId(event.target.value); setEndpointId(''); setGroupId('') }} required>
                   <option value="">Choose a workspace</option>
                   {(tenantsQuery.data ?? []).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}
                 </select>
@@ -285,25 +321,63 @@ export function ScriptTasksPage() {
               Task name
               <input id="script-name" className="field" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} required />
             </label>
-            <label className="label" htmlFor="script-endpoint">
-              Device
-              <select id="script-endpoint" className="field" value={endpointId} onChange={(event) => setEndpointId(event.target.value)} required>
-                <option value="">Choose an enrolled device</option>
-                {endpoints.map((endpoint) => {
-                  const ready = isAgentReady(endpoint.agent_version)
-                  return (
-                    <option key={endpoint.id} value={endpoint.id} disabled={!ready}>
-                      {endpoint.display_name || endpoint.hostname} · {endpoint.platform} · {ready ? `agent ${endpoint.agent_version}` : 'update agent to 0.1.10+'}
-                    </option>
-                  )
-                })}
-              </select>
-            </label>
-            {selectedEndpoint && !endpointReady && (
-              <p className="text-sm text-[var(--copper)]" role="status">Update this device to agent 0.1.10 or later to run scripts.</p>
-            )}
-            {endpoints.length === 0 && (
-              <p className="panel-muted p-3 text-sm">No enrolled Windows or macOS devices are available in this workspace.</p>
+            <fieldset className="space-y-2">
+              <legend className="label">Target</legend>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="radio" name="script-target" checked={targetMode === 'endpoint'} onChange={() => setTargetMode('endpoint')} />
+                <span><strong>One device</strong><small className="block text-slate-500">Run only on the selected endpoint.</small></span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="radio" name="script-target" checked={targetMode === 'group'} onChange={() => setTargetMode('group')} />
+                <span><strong>Smart Group</strong><small className="block text-slate-500">Target current members; repeating tasks re-evaluate membership each interval.</small></span>
+              </label>
+            </fieldset>
+            {targetMode === 'endpoint' ? (
+              <>
+                <label className="label" htmlFor="script-endpoint">
+                  Device
+                  <select id="script-endpoint" className="field" value={endpointId} onChange={(event) => setEndpointId(event.target.value)} required>
+                    <option value="">Choose an enrolled device</option>
+                    {endpoints.map((endpoint) => {
+                      const ready = isAgentReady(endpoint.agent_version)
+                      return (
+                        <option key={endpoint.id} value={endpoint.id} disabled={!ready}>
+                          {endpoint.display_name || endpoint.hostname} · {endpoint.platform} · {ready ? `agent ${endpoint.agent_version}` : 'update agent to 0.1.10+'}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </label>
+                {selectedEndpoint && !endpointReady && (
+                  <p className="text-sm text-[var(--copper)]" role="status">Update this device to agent 0.1.10 or later to run scripts.</p>
+                )}
+                {endpoints.length === 0 && (
+                  <p className="panel-muted p-3 text-sm">No enrolled Windows or macOS devices are available in this workspace.</p>
+                )}
+              </>
+            ) : (
+              <>
+                <label className="label" htmlFor="script-group">
+                  Smart Group
+                  <select id="script-group" className="field" value={groupId} onChange={(event) => setGroupId(event.target.value)} required>
+                    <option value="">Choose a Smart Group</option>
+                    {groups.map((group) => (
+                      <option key={group.id} value={group.id} disabled={group.script_eligible_count_capped}>
+                        {group.name} · {group.script_eligible_count_capped ? 'more than 500 ready devices' : `${group.script_eligible_endpoint_count} ready devices`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {selectedGroup && (
+                  <div className="panel-muted space-y-1 p-3 text-sm">
+                    <p>{selectedGroup.matching_endpoint_count} matching members · {selectedGroup.script_eligible_count_capped ? 'more than 500' : selectedGroup.script_eligible_endpoint_count} eligible for scripts.</p>
+                    {selectedGroup.script_eligible_count_capped && <p className="text-[var(--copper)]">Narrow the group before creating a task; each run is limited to 500 devices.</p>}
+                    {scheduleMode === 'once' && !groupReady && !selectedGroup.script_eligible_count_capped && <p className="text-[var(--copper)]">A one-time run needs at least one enabled, enrolled Windows or macOS agent at version 0.1.10 or later.</p>}
+                    <Link className="text-[var(--leaf)] underline" to={`/smart-groups${isSuperAdmin ? `?tenant_id=${encodeURIComponent(selectedGroup.tenant_id)}` : ''}`}>Open Smart Groups</Link>
+                  </div>
+                )}
+                {groups.length === 0 && <p className="panel-muted p-3 text-sm">Create a Smart Group before assigning a script to a group.</p>}
+              </>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="label" htmlFor="script-language">
@@ -365,7 +439,9 @@ export function ScriptTasksPage() {
               )}
             </div>
             {scheduleMode === 'interval' && (
-              <p className="text-xs leading-5 text-slate-500">The first run is queued now. Later runs wait for the interval and the device to be online.</p>
+              <p className="text-xs leading-5 text-slate-500">
+                The first run is queued now when targets match. Group membership is re-evaluated at every interval; a device must check in within 24 hours to claim its run.
+              </p>
             )}
             <label className="flex items-start gap-3 rounded-md border border-[var(--line)] p-3 text-sm leading-5 text-slate-700">
               <input
@@ -375,7 +451,7 @@ export function ScriptTasksPage() {
                 onChange={(event) => setExecutionAcknowledged(event.target.checked)}
                 required
               />
-              <span>I reviewed this code and authorize it to run with the selected device agent’s permissions.</span>
+              <span>I reviewed this code and authorize it to run with {targetMode === 'group' ? 'each eligible group member’s' : 'the selected device agent’s'} permissions.</span>
             </label>
             {(createMutation.error || runMutation.error || enabledMutation.error || deleteMutation.error || cancelMutation.error) && (
               <ErrorCard message={
@@ -390,10 +466,10 @@ export function ScriptTasksPage() {
             <button
               type="submit"
               className="btn-primary w-full"
-              disabled={createMutation.isPending || !name.trim() || !endpointReady || !script.trim() || !executionAcknowledged || (isSuperAdmin && !selectedTenantId)}
+              disabled={createMutation.isPending || !name.trim() || (targetMode === 'endpoint' ? !endpointReady : !selectedGroup || (scheduleMode === 'once' && !groupReady) || selectedGroup?.script_eligible_count_capped) || !script.trim() || !executionAcknowledged || (isSuperAdmin && !selectedTenantId)}
             >
               <TerminalSquare size={16} aria-hidden="true" />
-              {createMutation.isPending ? 'Queueing task…' : 'Create and queue task'}
+              {createMutation.isPending ? 'Queueing task…' : targetMode === 'group' ? 'Create and queue for group' : 'Create and queue task'}
             </button>
           </form>
         </section>
@@ -412,13 +488,23 @@ export function ScriptTasksPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { setSelectedTaskId(task.id); setSelectedRunId(task.latest_run?.id ?? null); setStreamMessage('') }}>
                         <span className="block truncate font-semibold text-slate-900">{task.name}</span>
-                        <span className="mt-1 block text-sm text-slate-600">{task.endpoint_name} · {task.language === 'python' ? 'Python 3' : 'PowerShell'} · {task.schedule_mode === 'interval' ? intervalLabel(task.interval_minutes) : 'One time'}</span>
+                        <span className="mt-1 block text-sm text-slate-600">
+                          {task.target_type === 'group'
+                            ? `${task.group_name ?? 'Smart Group'} · ${task.script_eligible_count_capped ? '500+' : task.script_eligible_endpoint_count} eligible devices`
+                            : `${task.endpoint_name ?? 'Removed device'} · ${task.platform ?? 'Unknown platform'}`}
+                          {' · '}{task.language === 'python' ? 'Python 3' : 'PowerShell'} · {task.schedule_mode === 'interval' ? intervalLabel(task.interval_minutes) : 'One time'}
+                        </span>
                         <span className={`mt-1 inline-flex text-xs font-medium capitalize ${statusStyle(task.latest_run?.status ?? 'queued')}`}>
                           Latest run: {statusLabel(task.latest_run?.status ?? 'queued')}
                         </span>
                       </button>
                       <div className="flex flex-wrap gap-2">
-                        <button type="button" className="btn-secondary" disabled={runMutation.isPending || ACTIVE_RUNS.has(task.latest_run?.status ?? '')} onClick={() => runMutation.mutate(task.id)}>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={runMutation.isPending || (task.target_type === 'endpoint' && ACTIVE_RUNS.has(task.latest_run?.status ?? '')) || (task.target_type === 'group' && task.script_eligible_endpoint_count === 0)}
+                          onClick={() => runMutation.mutate(task.id)}
+                        >
                           <Play size={14} aria-hidden="true" />Run now
                         </button>
                         {task.schedule_mode === 'interval' && (
@@ -436,6 +522,7 @@ export function ScriptTasksPage() {
                         ? task.enabled ? `Next run: ${dateLabel(task.next_run_at)}` : 'Repeating schedule is paused.'
                         : `Created ${dateLabel(task.created_at)}`}
                     </p>
+                    {task.schedule_error && <p className="mt-2 text-sm text-[var(--copper)]">{task.schedule_error}</p>}
                     {deletingTaskId === task.id && (
                       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-[var(--line)] p-3 text-sm">
                         <span className="mr-auto">Delete this task and its run history?</span>
@@ -473,7 +560,9 @@ export function ScriptTasksPage() {
                             Run {run.run_number}
                             <span className={`text-xs capitalize ${statusStyle(run.status)}`}>{statusLabel(run.status)}</span>
                           </span>
-                          <span className="mt-1 block text-xs text-slate-500">{dateLabel(run.created_at)}</span>
+                          <span className="mt-1 block text-xs text-slate-500">
+                            {endpointById.get(run.endpoint_id)?.display_name ?? endpointById.get(run.endpoint_id)?.hostname ?? `Device ${run.endpoint_id.slice(0, 8)}`} · {dateLabel(run.created_at)}
+                          </span>
                         </button>
                       </li>
                     ))}

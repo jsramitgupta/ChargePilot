@@ -41,8 +41,8 @@ The route map and session-aware layout are:
 | `/endpoints` | Review enrolled devices, edit display labels, ownership, recent battery/resource readings, mapped switch controls, and endpoint assignment |
 | `/devices` | Review switches, channels, connector assignment, device state, and optional meter readings |
 | `/mappings` | Create, edit, and remove endpoint-to-switch battery rules |
-| `/smart-groups` | Create tenant-scoped Windows/macOS endpoint groups, select fixed read-only sensors, and review recent results; endpoint links preselect a single device |
-| `/scripts` | Tenant admins and Super Admins schedule one-time or repeating PowerShell/Python tasks for one eligible Windows/macOS endpoint and review run status/output |
+| `/smart-groups` | Create tenant-scoped dynamic endpoint groups from platform, device class, OS version, name, battery, charging, and explicit endpoint criteria; preview membership and script eligibility |
+| `/scripts` | Tenant admins and Super Admins schedule one-time or repeating PowerShell/Python tasks for one eligible Windows/macOS endpoint or Smart Group and review per-device run status/output |
 | `/events` | Review automation activity and outcomes |
 | `/connectors` | Follow deployment steps, enroll site connectors, review status, and rename connectors |
 | `/profile` | Manage account details, display time zone, and password |
@@ -103,11 +103,9 @@ state, configured cadence, automation eligibility, device mappings, and up to
 Each mapped switch in the drawer exposes explicit on/off controls for its
 configured channel, using the existing authenticated API and connector
 completion wait. Show current state, pending state, and request errors; disabled
-switches/channels cannot be controlled. Enrolled Windows/macOS endpoints also
-link to a prefilled Smart Group flow that lets managers choose approved
-read-only checks and create/run the one-device group together. Keep the fixed
-sensor boundary visible: do not add a free-form PowerShell/Python editor or
-imply that uploaded code is executed.
+switches/channels cannot be controlled. Enrolled endpoints link to a prefilled Smart Group flow that lets managers
+include that endpoint in a dynamic audience. Keep script authoring and explicit
+execution authorization on the separate tenant-admin Scripts page.
 Show CPU, memory, disk, and GPU values only when supplied; unsupported or
 unavailable values remain explicitly unavailable rather than appearing as
 zero. The Agent setup page lets tenant admins and managers choose a tenant-wide
@@ -255,17 +253,19 @@ operational state colors for explicit status indicators.
   and the new switch is created in that connector's tenant. A connector scan
   preselects that same route. The Smart Life key-retrieval dialog and discovery
   results use the shared theme surfaces and status tokens in both themes.
-  Smart Groups distinguish dynamic rules from explicit one-or-more endpoint
-  selection. Offer only the fixed read-only sensor catalog and make its
-  execution boundary visible. The separate tenant-admin Scripts page supports
-  explicitly acknowledged PowerShell/Python tasks for one enrolled Windows or
-  macOS endpoint; clearly warn that scripts are unsandboxed and run with the
-  agent's account permissions. Show fresh
-  matching devices, queue feedback, recent typed results, and clear agent
-  availability. Windows sensors run through the service without a signed-in
-  user; macOS collection requires its menu-bar app or CLI agent running in a
-  signed-in session. Keep the editor and results readable in both themes and
-  stack the targeting/results columns on narrow screens.
+  Smart Groups combine selected platforms, device classes, OS-version
+  comparisons, display-name, battery and charging filters with optional
+  explicit inclusions/exclusions. Preview the server-evaluated roster,
+  online state, missing OS-version reports, and script eligibility before
+  saving; do not present the retired sensor catalog or sensor-run controls.
+  The separate tenant-admin Scripts page supports explicitly acknowledged
+  PowerShell/Python tasks for one enrolled Windows/macOS endpoint or Smart
+  Group; clearly warn that scripts are unsandboxed and run with the agent's
+  account permissions. Show group fan-out counts, per-device run status,
+  output, and clear agent availability. Groups may include all four platforms,
+  but only eligible Windows/macOS agents receive scripts. Keep the editor and
+  preview readable in both themes and stack the criteria/roster columns on
+  narrow screens.
   Compatible Tuya meters can be configured per switch through a guided
   "find readings" action. Show power/energy descriptions and live samples
   instead of requiring users to know datapoint IDs or conversion multipliers.

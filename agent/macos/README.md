@@ -109,9 +109,9 @@ in this app.
 ## Data and privacy
 
 The agent sends the chosen computer-name label, battery percentage, charging
-and AC state, observation timestamp, platform, installation ID, device class,
-and agent version. It also reports whole-Mac CPU utilization from Mach
-user/system/idle/nice counters, used/total memory, and system-volume usage
+and AC state, observation timestamp, platform, installation ID, device class, numeric OS
+version, and agent version. It also reports whole-Mac CPU utilization from
+Mach user/system/idle/nice counters, used/total memory, and system-volume usage
 when available. CPU is sampled for 100 milliseconds only when a report is
 sent; it is not the ChargePilot process's CPU usage. GPU utilization is
 currently unavailable on macOS. These optional resource samples are retained
